@@ -1,5 +1,5 @@
 const STORE_KEY='cameronGymLoggerV01'; // intentionally unchanged so V0.1 data survives the upgrade
-const APP_VERSION='0.5.0';
+const APP_VERSION='0.6.0';
 const LEGACY_SAFETY_KEY='cameronGymLoggerV01_preV02_safety';
 const nowIso=()=>new Date().toISOString();
 const uid=(p='id')=>`${p}_${Math.random().toString(36).slice(2,8)}${Date.now().toString(36)}`;
@@ -123,15 +123,45 @@ const ALIASES={
 };
 const mapId=id=>ALIASES[id]||id;
 
+const ROTATION=['push_a','pull_b','push_c','pull_d','legs'];
+const DAYS=['Mon','Tue','Thu','Fri','Sat'];
+builtins.push(
+  ex('chest_supported_row','Chest-Supported Row','Machine / DB','strength','compound',['Lats','Upper Back'],['Biceps','Rear Delts'],{weightSource:'machine'}),
+  ex('step_up','Step-Up','Platform / DB / vest','stepdown','accessory',['Quads','Glutes'],['Calves'],{perSide:true}),
+  ex('pallof_press','Pallof Press (Anti-Rotation)','Cable / band','strength','core',['Core'],[],{weightSource:'machine',perSide:true}),
+  ex('shoulder_press','Shoulder Press','DB','strength','compound',['Front Delts'],['Side Delts','Triceps'],{weightSource:'db'}),
+  ex('overhead_triceps_extension','Overhead Triceps Extension','Cable / DB','strength','accessory',['Triceps'],[],{weightSource:'generic'}),
+  ex('hip_thrust','Barbell Hip Thrust','Barbell','strength','compound',['Glutes'],['Hamstrings'],{weightSource:'barbell'}),
+  ex('leg_press','Leg Press','Machine','strength','heavy',['Quads','Glutes'],['Hamstrings'],{weightSource:'machine'}),
+  ex('pec_deck','Pec Deck','Machine','strength','accessory',['Chest'],['Front Delts'],{weightSource:'machine'}),
+  ex('chest_press','Chest Press Machine','Machine','strength','compound',['Chest'],['Triceps','Front Delts'],{weightSource:'machine'}),
+  ex('lying_cable_fly','Lying Cable Chest Fly','Cable','strength','accessory',['Chest'],['Front Delts'],{weightSource:'machine'}),
+  ex('triceps_pressdown','Cable Triceps Pressdown','Cable','strength','accessory',['Triceps'],[],{weightSource:'machine'}),
+  ex('cable_triceps_kickback','Cable Triceps Kickback','Cable','strength','accessory',['Triceps'],[],{weightSource:'machine'}),
+  ex('lying_db_triceps_extension','Lying DB Triceps Extension','DB','strength','accessory',['Triceps'],[],{weightSource:'db'})
+);
+function makeProgram(id,name,groups){
+ const specs={}; let pair=0;
+ const supersets=groups.map((g,i)=>{const paired=g.length>1, letter=paired?String.fromCharCode(65+pair++):'';g.forEach(([eid,sets,reps,rest,perSide])=>specs[eid]={sets,reps,rest,perSide:!!perSide});return {id:`${id}_${i}`,name:paired?`Superset ${letter}`:'Straight sets',kind:paired?'pair':'straight',letter,restSeconds:75,exerciseIds:g.map(x=>x[0])};});
+ return {id,name,supersets,favorites:[],rest:[],specs};
+}
+const programs={
+ push_a:makeProgram('push_a','Push A — Strength',[[['smith_bench',3,'4–7',210]],[['incline_smith',2,'6–10',180]],[['cable_chest_fly',2,'10–15',90]],[['lateral_raise',3,'12–20',75],['step_up',2,'8–12 / leg',75,true]],[['triceps_extension',3,'8–15',75],['pallof_press',3,'10–15 / side',75,true]]]),
+ pull_b:makeProgram('pull_b','Pull B — Strength',[[['assisted_pullup',3,'5–8',180]],[['chest_supported_row',3,'6–10',180]],[['preacher_curl',3,'8–12',75],['seated_leg_curl',2,'10–15',75]],[['rear_delt_fly',3,'12–20',75],['calf_raise',3,'12–20',75]]]),
+ push_c:makeProgram('push_c','Push C — Hypertrophy',[[['incline_smith',3,'8–12',180]],[['db_bench',2,'8–12',120]],[['cable_chest_fly',2,'12–20',90]],[['shoulder_press',2,'8–12',120]],[['lateral_raise',3,'12–20',75]],[['overhead_triceps_extension',3,'10–15',75],['stepdown',2,'8–12 / leg',75,true]]]),
+ pull_d:makeProgram('pull_d','Pull D — Hypertrophy',[[['lat_pulldown',3,'8–12',120]],[['cable_row',3,'10–15',120]],[['hammer_curl',3,'10–15',75],['hanging_knee_raise',3,'10–20',75]],[['rear_delt_fly',3,'12–20',75]]]),
+ legs:makeProgram('legs','Legs',[[['barbell_squat',3,'6–10',180]],[['barbell_rdl',3,'6–10',180]],[['hip_thrust',3,'8–12',150]],[['seated_leg_curl',2,'10–15',75],['calf_raise',3,'12–20',75]]])
+};
 const defaultTemplates={
-  A:{id:'A',name:'Workout A',supersets:[
+  ...programs,
+  A:{id:'A',name:'Full Body A',supersets:[
     {id:'A_ss1',name:'SS1',exerciseIds:['smith_bench','pullup','seated_leg_curl','tib_bar','deadhang']},
     {id:'A_ss2',name:'SS2',exerciseIds:['barbell_squat','one_arm_bent_row','dip_machine']},
     {id:'A_ss3',name:'SS3',exerciseIds:['incline_smith','preacher_curl','calf_raise','kb_swing']},
     {id:'A_ss4',name:'SS4',exerciseIds:['rear_delt_fly','lateral_raise','leg_extension','pullover']},
     {id:'A_finish',name:'FINISH',exerciseIds:['plank','stepdown','farmer_carry','incline_treadmill']}
   ],favorites:[],rest:[]},
-  B:{id:'B',name:'Workout B',supersets:[
+  B:{id:'B',name:'Full Body B',supersets:[
     {id:'B_ss1',name:'SS1',exerciseIds:['pushup','pullup','tib_bar','reverse_lunge','deadhang']},
     {id:'B_ss2',name:'SS2',exerciseIds:['one_arm_bent_row','triceps_extension','seated_leg_curl']},
     {id:'B_ss3',name:'SS3',exerciseIds:['smith_bench','preacher_curl','calf_raise','barbell_rdl']},
@@ -144,7 +174,7 @@ const freshState=()=>({version:APP_VERSION,settings:{bodyweight:238.3,restDefaul
 
 let state=loadState();
 let currentView='home';
-let templateTab='A';
+let templateTab='push_a';
 let historyRange='30';
 let currentHistoryWorkoutId=null;
 let logger={exerciseId:null,editScope:null,workoutId:null,entryId:null,setTypes:['Working'],quickNote:'',limiters:[]};
@@ -157,7 +187,7 @@ let dragCtx=null;
 function toast(msg){const t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),1700);}
 function saveState(){state.version=APP_VERSION;localStorage.setItem(STORE_KEY,JSON.stringify(state));}
 function exercise(id){return state.exercises.find(e=>e.id===id);}
-function restTarget(e){if(!e)return 0;if(e.restOverride!=null)return Number(e.restOverride);return Number(state.settings.restDefaults[e.restType]??90);}
+function restTarget(e){if(!e)return 0;const prescribed=state.active?.specs?.[e.id]?.rest;if(prescribed!=null)return Number(prescribed);if(e.restOverride!=null)return Number(e.restOverride);return Number(state.settings.restDefaults[e.restType]??90);}
 
 function loadState(){
   const rawText=localStorage.getItem(STORE_KEY);
@@ -165,7 +195,7 @@ function loadState(){
   // Keep an untouched safety copy of the pre-upgrade database before migration.
   try{if(!localStorage.getItem(LEGACY_SAFETY_KEY))localStorage.setItem(LEGACY_SAFETY_KEY,rawText);}catch{}
   try{
-    const raw=JSON.parse(rawText);
+    const raw=JSON.parse(rawText);if(raw.version==='0.5.0'){try{if(!localStorage.getItem(STORE_KEY+'_preV06_safety'))localStorage.setItem(STORE_KEY+'_preV06_safety',rawText);}catch{}}
     return migrateState(raw);
   }catch(err){
     console.error('Gym Logger migration failed',err);
@@ -175,6 +205,15 @@ function loadState(){
 }
 
 function migrateState(old){
+  if(!old || typeof old!=='object' || !Array.isArray(old.workouts) || !Array.isArray(old.exercises))throw new Error('Invalid backup');
+  if(['0.5.0','0.6.0'].includes(old.version)){
+    const s=clone(old);s.version=APP_VERSION;
+    s.settings={...freshState().settings,...s.settings,restDefaults:{...freshState().settings.restDefaults,...s.settings?.restDefaults}};
+    for(const e of builtins)if(!s.exercises.some(x=>x.id===e.id))s.exercises.push(clone(e));
+    s.templates=s.templates||{};for(const [id,t] of Object.entries(defaultTemplates))if(!s.templates[id])s.templates[id]=clone(t);
+    for(const id of ['A','B'])s.templates[id].name=`Full Body ${id}`;
+    return s;
+  }
   const s=freshState();
   s.settings={...s.settings,...(old.settings||{})};
   s.settings.restDefaults={...s.settings.restDefaults,...(old.settings?.restDefaults||{})};
@@ -194,6 +233,7 @@ function migrateState(old){
   // V0.5 template migration: Full A now uses Barbell Squat in place of Goblet Squat.
   const aTemplate=s.templates.A;if(aTemplate){aTemplate.supersets=(aTemplate.supersets||[]).map(ss=>({...ss,exerciseIds:(ss.exerciseIds||[]).map(id=>id==='goblet_squat'?'barbell_squat':id)}));aTemplate.favorites=(aTemplate.favorites||[]).filter(id=>id!=='barbell_squat');aTemplate.rest=(aTemplate.rest||[]).filter(id=>id!=='barbell_squat');}
   s.active=old.active?migrateActive(old.active):null;
+  for(const id of ['A','B'])s.templates[id].name=`Full Body ${id}`;
   return s;
 }
 
@@ -242,29 +282,33 @@ function showView(name){
   if(name==='home')renderHome();if(name==='workout')renderWorkout();if(name==='history')renderHistory();if(name==='templates')renderTemplates();if(name==='settings')renderSettings();window.scrollTo(0,0);
 }
 function openSheet(id){document.querySelectorAll('.sheet').forEach(s=>s.classList.add('hidden'));document.getElementById('scrim').classList.remove('hidden');document.getElementById(id).classList.remove('hidden');}
-function closeSheets(){document.getElementById('scrim').classList.add('hidden');document.querySelectorAll('.sheet').forEach(s=>s.classList.add('hidden'));}
+function closeSheets(){resetHoldTimer();document.getElementById('scrim').classList.add('hidden');document.querySelectorAll('.sheet').forEach(s=>s.classList.add('hidden'));}
 
 function templateToLayout(template){
   const t=clone(template);const homeSections={};
   t.favorites.forEach(id=>homeSections[id]='favorites');t.rest.forEach(id=>homeSections[id]='rest');t.supersets.forEach(ss=>ss.exerciseIds.forEach(id=>homeSections[id]=homeSections[id]||'favorites'));
   return {supersets:t.supersets,favorites:t.favorites,rest:t.rest,done:[],homeSections,lastSections:{}};
 }
-function targetSpec(exId,templateId=state.active?.template){return {...(EXERCISE_TARGETS[exId]||{}),...(TEMPLATE_TARGET_OVERRIDES[templateId]?.[exId]||{})};}
-function defaultTargetSets(exId,templateId=state.active?.template){const n=targetSpec(exId,templateId).sets;return Number.isFinite(Number(n))?Number(n):null;}
+function targetSpec(exId,templateId=state.active?.template){return {...(EXERCISE_TARGETS[exId]||{}),...(TEMPLATE_TARGET_OVERRIDES[templateId]?.[exId]||{}),...(state.templates[templateId]?.specs?.[exId]||{}),...(state.active?.template===templateId?state.active?.specs?.[exId]||{}:{})};}
+function defaultTargetSets(exId,templateId=state.active?.template){const n=targetSpec(exId,templateId).sets;return n!=null&&Number.isFinite(Number(n))?Number(n):null;}
 function currentTargetSets(exId){if(!state.active)return null;state.active.targetSets=state.active.targetSets||{};if(Object.prototype.hasOwnProperty.call(state.active.targetSets,exId))return state.active.targetSets[exId];return defaultTargetSets(exId,state.active.template);}
-function workingEntries(exId){return (state.active?.sets||[]).filter(s=>s.exerciseId===exId&&!entrySetTypes(s).includes('Warmup'));}
-function targetProgress(exId){const target=currentTargetSets(exId);if(target==null)return null;const spec=targetSpec(exId);if(exId==='suitcase_carry'&&spec.perSide){let left=0,right=0;workingEntries(exId).forEach(s=>{if(s.side==='Left')left++;else if(s.side==='Right')right++;else{left++;right++;}});const over=Math.max(0,Math.min(left,right)-target);const met=left>=target&&right>=target;return {target,done:Math.min(left,right),text:`L ${left}/${target} • R ${right}/${target}${over?` • +${over} over`:met?' • target met':''}`,met,over};}const done=workingEntries(exId).length,over=Math.max(0,done-target),left=Math.max(0,target-done);return {target,done,text:over?`${done} / ${target} complete • +${over} over`:left?`${done} / ${target} complete • ${left} to go`:`${done} / ${target} complete • target met`,met:done>=target,over};}
+function workingEntries(exId){return (state.active?.sets||[]).filter(s=>s.exerciseId===exId&&isWorking(s));}
+function targetProgress(exId){const target=currentTargetSets(exId);if(target==null)return null;const spec=targetSpec(exId);if(exId==='suitcase_carry'&&spec.perSide){let left=0,right=0;workingEntries(exId).forEach(s=>{if(s.side==='Left')left++;else if(s.side==='Right')right++;else{left++;right++;}});const over=Math.max(0,Math.min(left,right)-target);const met=left>=target&&right>=target;return {target,done:Math.min(left,right),text:`L ${left}/${target} • R ${right}/${target}${over?` • +${over} over`:met?' • target met':''}`,met,over};}const done=workingEntries(exId).length,skipped=(state.active?.sets||[]).filter(s=>s.exerciseId===exId&&s.skipped).length,over=Math.max(0,done-target),left=Math.max(0,target-done);return {target,done,skipped,text:(over?`${done} / ${target} complete • +${over} over`:left?`${done} / ${target} complete • ${left} to go`:`${done} / ${target} complete • target met`)+(skipped?` • ${skipped} skipped`:``),met:done>=target,over};}
 function prescriptionText(exId){const spec=targetSpec(exId),parts=[];if(spec.sets!=null)parts.push(`${spec.sets}${spec.perSide?' / side':''} sets`);if(spec.reps)parts.push(spec.reps);if(spec.work)parts.push(spec.work);return parts.join(' • ');}
 function startWorkout(templateId){
   if(state.active){showView('workout');toast('Workout already active');return;}
   const isBlank=templateId==='blank';const t=isBlank?{id:'blank',name:'Blank Workout',supersets:[],favorites:[],rest:[]}:state.templates[templateId];
   const ids=isBlank?[]:unique([...t.supersets.flatMap(ss=>ss.exerciseIds),...t.favorites,...t.rest]);const targetSets={};ids.forEach(id=>targetSets[id]=defaultTargetSets(id,templateId));
-  state.active={id:uid('wo'),template:templateId,title:isBlank?'Blank Workout':t.name,startedAt:nowIso(),endedAt:null,sessionFocus:'',notes:'',sets:[],targetSets,layout:templateToLayout(t)};
+  state.active={id:uid('wo'),template:templateId,title:isBlank?'Blank Workout':t.name,startedAt:nowIso(),endedAt:null,sessionFocus:'',notes:'',sets:[],targetSets,prescribedSets:clone(targetSets),specs:clone(t.specs||{}),layout:templateToLayout(t)};
   saveState();showView('workout');startClock();
 }
 function startClock(){clearInterval(sessionTimer);sessionTimer=setInterval(()=>{if(!state.active)return;document.getElementById('sessionClock').textContent=fmtDuration((Date.now()-new Date(state.active.startedAt))/1000);updateRecoveryOnly();},1000);}
 
 function renderHome(){
+ const last=[...state.workouts].filter(w=>ROTATION.includes(w.template)).sort((a,b)=>new Date(b.startedAt)-new Date(a.startedAt))[0];
+ const next=ROTATION[(last?ROTATION.indexOf(last.template)+1:0)%5];
+ document.getElementById('presetStarts').innerHTML=[...ROTATION,'A','B','blank'].map((id,i)=>`<button class="${id===next?'primary':'secondary'} big" data-start-template="${id}">${esc(state.templates[id]?.name||'Blank')}${id===next?' • Next':''}${i<5?`<small class="preset-day">${DAYS[i]}</small>`:''}</button>`).join('');
+ renderWeekly();
   const resume=document.getElementById('resumeCard');if(state.active){resume.classList.remove('hidden');resume.innerHTML=`<strong>Workout in progress</strong><p>${esc(state.active.title)} • ${state.active.sets.length} entries • ${fmtDuration((Date.now()-new Date(state.active.startedAt))/1000)}</p><button class="primary full" id="resumeWorkoutBtn">Resume workout</button>`;}else resume.classList.add('hidden');
   const ws=[...state.workouts].sort((a,b)=>new Date(b.startedAt)-new Date(a.startedAt)).slice(0,5);document.getElementById('recentWorkouts').innerHTML=ws.length?ws.map(w=>`<button class="recent-card recent-button" data-history-workout="${w.id}"><strong>${esc(w.title)}</strong><div class="meta">${fmtDate(w.startedAt)} • ${w.sets.length} entries • ${fmtDuration((new Date(w.endedAt)-new Date(w.startedAt))/1000)}</div></button>`).join(''):'<div class="recent-card"><strong>No saved workouts yet</strong><div class="meta">Your first finished session will appear here.</div></div>';
 }
@@ -281,24 +325,30 @@ function reactivate(id){const l=state.active.layout;removeActiveId(id);let key=l
 function addLiveSuperset(){const l=state.active.layout;const n=l.supersets.length+1;l.supersets.push({id:uid('ss'),name:`Superset ${n}`,exerciseIds:[]});saveState();renderWorkout();}
 function deleteLiveSuperset(ssId){const l=state.active.layout;const i=l.supersets.findIndex(s=>s.id===ssId);if(i<0)return;const ss=l.supersets[i];ss.exerciseIds.forEach(id=>{const home=l.homeSections[id]||'rest';l[home].push(id);});l.supersets.splice(i,1);saveState();renderWorkout();}
 
+function pairGuide(ss){if(ss.kind!=='pair'||ss.exerciseIds.length<2)return '';const ids=ss.exerciseIds,counts=ids.map(id=>workingEntries(id).length+state.active.sets.filter(s=>s.exerciseId===id&&s.skipped).length),targets=ids.map(id=>currentTargetSets(id)??0);let next=null;for(let round=0;round<Math.max(...targets);round++){next=ids.find((id,i)=>targets[i]>round&&counts[i]<=round);if(next)break;}const last=[...state.active.sets].reverse().find(x=>ids.includes(x.exerciseId)&&isWorking(x));const afterPair=last&&ids.indexOf(last.exerciseId)===ids.length-1;return `<div class="pair-guide"><strong>${next?`Next: ${esc(exercise(next)?.name||next)}`:'Pair target complete'}</strong> · ${afterPair?'Rest before next round':'Alternate A1 / A2, then rest'} <label>Rest after round (sec) <input type="number" min="0" max="600" step="5" value="${ss.restSeconds??75}" data-pair-rest="${ss.id}"></label></div>`;}
 function renderWorkout(){
   if(!state.active){showView('home');return;}
   document.getElementById('workoutTitle').textContent=state.active.title;document.getElementById('workoutTemplateLabel').textContent=state.active.template==='blank'?'FREE WORKOUT':`TEMPLATE ${state.active.template}`;document.getElementById('sessionClock').textContent=fmtDuration((Date.now()-new Date(state.active.startedAt))/1000);document.getElementById('sessionFocusInput').value=state.active.sessionFocus||'';
   renderMuscles();
-  const ssWrap=document.getElementById('supersetSections');ssWrap.innerHTML=state.active.layout.supersets.map((ss,i)=>`<div class="superset-box"><div class="superset-head"><div><div class="eyebrow">CURRENT SUPERSET</div><h3>${esc(ss.name)}</h3></div><div class="superset-actions"><button class="mini-btn" data-add-to-live-ss="${ss.id}">+ Exercise</button><button class="mini-btn danger-text" data-delete-live-ss="${ss.id}">Delete</button></div></div><div class="exercise-list sortable-list" data-section-key="ss:${ss.id}">${renderExerciseCards(ss.exerciseIds,`ss:${ss.id}`)}</div></div>`).join('');
+  const ssWrap=document.getElementById('supersetSections');ssWrap.innerHTML=state.active.layout.supersets.map((ss,i)=>`<div class="superset-box"><div class="superset-head"><div><div class="eyebrow">${ss.kind==='straight'?'STRAIGHT SETS':'CURRENT SUPERSET'}</div><h3>${esc(ss.name)}</h3></div><div class="superset-actions"><button class="mini-btn" data-add-to-live-ss="${ss.id}">+ Exercise</button><button class="mini-btn danger-text" data-delete-live-ss="${ss.id}">${ss.kind==='pair'?'Unpair':'Delete'}</button></div></div>${pairGuide(ss)}<div class="exercise-list sortable-list" data-section-key="ss:${ss.id}">${renderExerciseCards(ss.exerciseIds,`ss:${ss.id}`)}</div></div>`).join('');
   document.getElementById('favoriteList').innerHTML=renderExerciseCards(state.active.layout.favorites,'favorites');document.getElementById('restList').innerHTML=renderExerciseCards(state.active.layout.rest,'rest');document.getElementById('doneList').innerHTML=renderExerciseCards(state.active.layout.done,'done');bindDragHandles();
 }
 function renderExerciseCards(ids,section){if(!ids.length)return'<div class="empty-box">Nothing here.</div>';return ids.map(id=>exerciseCard(id,section)).join('');}
 function exerciseCard(id,section){
   const e=exercise(id);if(!e)return'';const last=lastActiveEntry(id);const rec=recoveryStatus(id);const prog=targetProgress(id);const rx=prescriptionText(id);const inDone=section==='done',inSS=section.startsWith('ss:');const starred=state.active.layout.homeSections[id]==='favorites';
-  return `<div class="exercise-card" data-exercise-id="${id}"><div class="drag-handle" data-drag-handle title="Drag inside this section">≡</div><div><div class="exercise-name">${esc(e.name)}</div><div class="exercise-meta">${esc(e.equipment)} • ${restLabel(e)}</div>${rx?`<div class="target-rx">Target: ${esc(rx)}</div>`:''}${prog?`<div class="target-progress ${prog.over?'over':prog.met?'met':''}">${esc(prog.text)}</div>`:''}${last?`<div class="last-line">${esc(formatEntry(last,e))}</div>`:''}${!inDone?`<div class="recovery ${rec.wait?'wait':''}" data-recovery-id="${id}">${esc(rec.text)}</div>`:''}</div><div class="card-actions">${inDone?`<button class="mini-btn" data-reactivate="${id}">Reactivate</button>`:`<button class="log-btn" data-log="${id}">LOG</button><button class="mini-btn ${starred?'active':''}" data-favorite="${id}" title="Favorite">${starred?'★':'☆'}</button>${inSS?`<button class="mini-btn" data-remove-ss="${id}">−SS</button><button class="mini-btn" data-move-ss="${id}">Move</button>`:`<button class="mini-btn" data-move-ss="${id}">+SS</button>`}<button class="mini-btn" data-done="${id}">Done</button>`}</div></div>`;
+  return `<div class="exercise-card" data-exercise-id="${id}"><div class="drag-handle" data-drag-handle title="Drag inside this section">≡</div><div><div class="exercise-name">${(()=>{const ss=state.active.layout.supersets.find(x=>x.id===section.slice(3));return ss?.kind==='pair'?`${ss.letter||'A'}${ss.exerciseIds.indexOf(id)+1} — `:'';})()}${esc(e.name)}</div><div class="exercise-meta">${esc(e.equipment)} • ${restLabel(e)}</div>${rx?`<div class="target-rx">Target: ${esc(rx)}</div>`:''}${prog?`<div class="target-progress ${prog.over?'over':prog.met?'met':''}">${esc(prog.text)}${state.active.prescribedSets?.[id]!=null&&state.active.prescribedSets[id]!==prog.target?` • prescribed ${state.active.prescribedSets[id]}`:''}</div>`:''}${last?`<div class="last-line">${esc(formatEntry(last,e))}</div>`:''}${!inDone?`<div class="recovery ${rec.wait?'wait':''}" data-recovery-id="${id}">${esc(rec.text)}</div>`:''}</div><div class="card-actions">${inDone?`<button class="mini-btn" data-reactivate="${id}">Reactivate</button>`:`<button class="log-btn" data-log="${id}">LOG</button><button class="mini-btn ${starred?'active':''}" data-favorite="${id}" title="Favorite">${starred?'★':'☆'}</button>${inSS?`<button class="mini-btn" data-remove-ss="${id}">−SS</button><button class="mini-btn" data-move-ss="${id}">Move</button>`:`<button class="mini-btn" data-move-ss="${id}">+SS</button>`}<button class="mini-btn" data-done="${id}">Done</button>`}</div></div>`;
 }
 function restLabel(e){const r=restTarget(e);return r?`${fmtDuration(r)} recovery`:'No recovery timer';}
 function lastActiveEntry(id){if(!state.active)return null;const a=state.active.sets.filter(s=>s.exerciseId===id).sort((x,y)=>new Date(x.timestamp)-new Date(y.timestamp));return a[a.length-1]||null;}
-function recoveryStatus(id){const e=exercise(id),r=restTarget(e);if(!r)return{text:'NO TIMER',wait:false};const last=lastActiveEntry(id);if(!last)return{text:'READY',wait:false};const elapsed=(Date.now()-new Date(last.timestamp))/1000;if(elapsed>=r)return{text:`READY • ${fmtDuration(elapsed)} since last`,wait:false};return{text:`RECOVERING • ${fmtDuration(r-elapsed)} left`,wait:true};}
+function recoveryStatus(id){const e=exercise(id);let r=restTarget(e);const ss=state.active?.layout.supersets.find(x=>x.kind==='pair'&&x.exerciseIds.includes(id));if(ss&&ss.exerciseIds.length>1){r=ss.restSeconds??75;const counts=ss.exerciseIds.map(x=>workingEntries(x).length),idx=ss.exerciseIds.indexOf(id);if(counts[idx]<(currentTargetSets(id)??Infinity)&&counts[idx]===Math.min(...counts)&&counts.some(n=>n>counts[idx]))return{text:'READY • paired exercise',wait:false};const lastPair=[...state.active.sets].reverse().find(x=>ss.exerciseIds.includes(x.exerciseId)&&isWorking(x));if(lastPair){const elapsed=(Date.now()-new Date(lastPair.timestamp))/1000;return elapsed>=r?{text:'READY • pair recovery complete',wait:false}:{text:`PAIR REST • ${fmtDuration(r-elapsed)} left`,wait:true};}}if(!r)return{text:'NO TIMER',wait:false};const last=lastActiveEntry(id);if(!last)return{text:'READY',wait:false};const elapsed=(Date.now()-new Date(last.timestamp))/1000;if(elapsed>=r)return{text:`READY • ${fmtDuration(elapsed)} since last`,wait:false};return{text:`RECOVERING • ${fmtDuration(r-elapsed)} left`,wait:true};}
 function updateRecoveryOnly(){if(currentView!=='workout'||!state.active)return;document.querySelectorAll('[data-recovery-id]').forEach(el=>{const r=recoveryStatus(el.dataset.recoveryId);el.textContent=r.text;el.classList.toggle('wait',r.wait);});}
 
-function renderMuscles(){const m={};if(state.active)state.active.sets.forEach(s=>{if(entrySetTypes(s).includes('Warmup'))return;const e=exercise(s.exerciseId);if(!e)return;(e.primary||[]).forEach(x=>m[x]=(m[x]||0)+1);(e.secondary||[]).forEach(x=>m[x]=(m[x]||0)+.5);});const rows=Object.entries(m).sort((a,b)=>b[1]-a[1]);document.getElementById('muscleCounter').innerHTML=rows.length?rows.slice(0,9).map(([k,v])=>`<span class="muscle-pill">${esc(k)} <b>${v.toFixed(v%1?1:0)}</b></span>`).join(''):'<span class="subtle">No working sets logged yet.</span>';document.getElementById('muscleDetail').innerHTML=rows.map(([k,v])=>`<div>${esc(k)}</div><strong>${v.toFixed(v%1?1:0)}</strong>`).join('');}
+function isWorking(s){return !s.skipped&&!entrySetTypes(s).includes('Warmup')&&['reps','partials','negatives','holdSeconds','durationSeconds','distanceFt','runSeconds','walkSeconds'].some(k=>number(s[k])>0);}
+function muscleMap(sets){const m={};for(const s of sets){if(!isWorking(s))continue;const e=exercise(s.exerciseId);if(!e)continue;const p=new Set(e.primary||[]);for(const x of p)m[x]=(m[x]||0)+1;for(const x of new Set(e.secondary||[]))if(!p.has(x))m[x]=(m[x]||0)+.5;}return m;}
+const MAJOR=['Chest','Lats','Upper Back','Biceps','Triceps','Front Delts','Side Delts','Rear Delts','Quads','Hamstrings','Glutes','Calves','Core'];
+function weekBounds(d=new Date()){const start=new Date(d);start.setHours(0,0,0,0);start.setDate(start.getDate()-(start.getDay()+6)%7);const end=new Date(start);end.setDate(end.getDate()+7);return [start,end];}
+function renderWeekly(){const el=document.getElementById('weeklyVolume');if(!el)return;const [a,b]=weekBounds();const sets=[...state.workouts,...(state.active?[state.active]:[])].flatMap(w=>w.sets.filter(s=>{const d=new Date(s.timestamp||w.startedAt);return d>=a&&d<b;}));const actual=muscleMap(sets),planned=muscleMap(ROTATION.flatMap(id=>{const t=state.templates[id];return templateAllIds(t).flatMap(eid=>Array.from({length:defaultTargetSets(eid,id)||0},()=>({exerciseId:eid,reps:1})));}));el.innerHTML=`<div class="section-head"><h3>Weekly muscle volume</h3><small>Mon–Sun • ${fmtDate(a)}</small></div><div class="subtle">Actual completed / planned effective sets. Warmups and skipped sets excluded.</div><div class="week-grid">${unique([...MAJOR,...Object.keys(actual),...Object.keys(planned)]).filter(k=>k!=='Cardio').map(k=>`<div>${esc(k)} <strong>${actual[k]||0} / ${planned[k]||0}</strong>${MAJOR.includes(k)&&(planned[k]||0)<6?' <small class="danger-text">Plan below 6</small>':''}${MAJOR.includes(k)&&(actual[k]||0)<6?' <small>Actual below 6</small>':''}</div>`).join('')}</div>`;}
+function renderMuscles(){const rows=muscleTotalsForWorkout(state.active);document.getElementById('muscleCounter').innerHTML=rows.length?rows.slice(0,9).map(([k,v])=>`<span class="muscle-pill">${esc(k)} <b>${v}</b></span>`).join(''):'<span class="subtle">No working sets logged yet.</span>';document.getElementById('muscleDetail').innerHTML=rows.map(([k,v])=>`<div>${esc(k)}</div><strong>${v}</strong>`).join('');}
 
 function bindDragHandles(){document.querySelectorAll('[data-drag-handle]').forEach(h=>{h.onpointerdown=startDrag;});}
 function startDrag(ev){const card=ev.currentTarget.closest('.exercise-card,.template-row');const list=card?.closest('.sortable-list');if(!card||!list||list.querySelector('.empty-box'))return;ev.preventDefault();ev.currentTarget.setPointerCapture?.(ev.pointerId);dragCtx={card,list,pointerId:ev.pointerId};card.classList.add('dragging');document.addEventListener('pointermove',dragMove,{passive:false});document.addEventListener('pointerup',endDrag,{once:true});}
@@ -315,16 +365,17 @@ function weightOptions(source='generic',max=500){
   if(source==='barbell'){const a=[];for(let x=45;x<=max;x+=5)a.push(x);return a;}
   return Array.from({length:101},(_,i)=>i*5);
 }
-function selectHtml(id,label,values,value,formatter=x=>x){const select=`<select id="${id}">${values.map(v=>`<option value="${v}" ${String(v)===String(value)?'selected':''}>${formatter(v)}</option>`).join('')}</select>`;if(id==='fWeight'||id==='fCarryWeight')return `<label>${label}<div class="weight-stepper"><button type="button" class="weight-step-btn" data-adjust-select="${id}" data-adjust-dir="-1">−</button>${select}<button type="button" class="weight-step-btn" data-adjust-select="${id}" data-adjust-dir="1">+</button></div></label>`;return `<label>${label}${select}</label>`;}
+function selectHtml(id,label,values,value,formatter=x=>x){if(value!=null&&value!==''&&!values.some(v=>String(v)===String(value)))values=[...values,value].sort((a,b)=>typeof a==='number'&&typeof b==='number'?a-b:0);return `<label>${label}<select id="${id}">${values.map(v=>`<option value="${esc(v)}" ${String(v)===String(value)?'selected':''}>${esc(formatter(v))}</option>`).join('')}</select></label>`;}
 function numberHtml(id,label,value,step=1,min=0,placeholder=''){return `<label>${label}<input id="${id}" type="number" value="${value??''}" step="${step}" min="${min}" placeholder="${placeholder}" /></label>`;}
 function durationFields(seconds=0,prefix='dur'){const mins=Math.floor(number(seconds)/60),secs=Math.round(number(seconds)%60);return `${selectHtml(`${prefix}Min`,'Min',Array.from({length:60},(_,i)=>i),Math.min(59,mins))}${selectHtml(`${prefix}Sec`,'Sec',Array.from({length:60},(_,i)=>i),Math.min(59,secs))}`;}
 function readDuration(prefix='dur'){return number(document.getElementById(`${prefix}Min`)?.value)*60+number(document.getElementById(`${prefix}Sec`)?.value);}
 function entrySetTypes(s){if(Array.isArray(s?.setTypes)&&s.setTypes.length)return s.setTypes;return [s?.setType||'Working'];}
 function repsHtml(id,label,value=10){return selectHtml(id,label,REP_VALUES,Math.max(0,Math.min(100,Math.round(number(value)))));}
 function rpeHtml(value='7'){return selectHtml('fRpe','RPE',RPE_VALUES,String(value||'7'));}
-function muscleTotalsForWorkout(w){const m={};(w?.sets||[]).forEach(s=>{if(entrySetTypes(s).includes('Warmup'))return;const e=exercise(s.exerciseId);if(!e)return;(e.primary||[]).forEach(x=>m[x]=(m[x]||0)+1);(e.secondary||[]).forEach(x=>m[x]=(m[x]||0)+.5);});return Object.entries(m).sort((a,b)=>b[1]-a[1]);}
-function comparableWorkout(exId){if(!state.active)return null;const ws=[...state.workouts].sort((a,b)=>new Date(b.startedAt)-new Date(a.startedAt));const sameTemplate=state.active.template&&state.active.template!=='blank';return ws.find(w=>w.sets.some(s=>s.exerciseId===exId)&&(!sameTemplate||w.template===state.active.template))||null;}
-function renderPreviousComparable(){const box=document.getElementById('previousComparable');if(!box)return;if(!state.active||logger.editScope==='history'){box.classList.add('hidden');return;}const w=comparableWorkout(logger.exerciseId);if(!w){box.classList.remove('hidden');box.innerHTML='<strong>Previous comparable workout</strong><div class="subtle">No previous comparable sets.</div>';return;}const sets=w.sets.filter(s=>s.exerciseId===logger.exerciseId).sort((a,b)=>new Date(a.timestamp)-new Date(b.timestamp));box.classList.remove('hidden');box.innerHTML=`<strong>LAST ${state.active.template==='blank'?'OCCURRENCE':esc(state.active.title)} • ${fmtDate(w.startedAt)}</strong><div class="previous-set-list">${sets.map(s=>`<div>${esc(formatEntry(s))}</div>`).join('')}</div>`;}
+function muscleTotalsForWorkout(w){return Object.entries(muscleMap(w?.sets||[])).sort((a,b)=>b[1]-a[1]);}
+function comparableWorkout(exId){if(!state.active)return null;const ws=[...state.workouts].sort((a,b)=>new Date(b.startedAt)-new Date(a.startedAt));const sameTemplate=state.active.template&&state.active.template!=='blank';return ws.find(w=>w.sets.some(s=>s.exerciseId===exId)&&(!sameTemplate||w.template===state.active.template))||(ROTATION.includes(state.active.template)?ws.find(w=>w.sets.some(s=>s.exerciseId===exId)):null)||null;}
+function progressionHint(w,id){const spec=targetSpec(id);const range=String(spec.reps||'').match(/^(\d+)[–-](\d+)/);const n=currentTargetSets(id);if(!range||!n||w.template!==state.active?.template)return '';const sets=w.sets.filter(s=>s.exerciseId===id&&isWorking(s));const e=exercise(id);if(!['strength','assisted','bodyweight','stepdown','pushup'].includes(e.mode))return '';const key=e.mode==='assisted'?'assist':'weight';const ready=sets.length>=n&&sets.slice(0,n).every(s=>s.reps>=Number(range[2])&&!s.partials&&!s.failedReps&&['1','2','3'].includes(s.rir)&&s[key]===sets[0][key]);return ready?`<small>Double progression: last comparable session met the upper rep target at 1–3 RIR. Consider ${e.mode==='assisted'?'less assistance':'the next suitable load'}; no automatic change.</small>`:'<small>Double progression: build reps at 1–3 RIR before increasing difficulty.</small>';}
+function renderPreviousComparable(){const box=document.getElementById('previousComparable');if(!box)return;if(!state.active||logger.editScope==='history'){box.classList.add('hidden');return;}const w=comparableWorkout(logger.exerciseId);if(!w){box.classList.remove('hidden');box.innerHTML='<strong>Previous comparable workout</strong><div class="subtle">No previous comparable sets.</div>';return;}const sets=w.sets.filter(s=>s.exerciseId===logger.exerciseId).sort((a,b)=>new Date(a.timestamp)-new Date(b.timestamp));box.classList.remove('hidden');box.innerHTML=`<strong>LAST ${w.template!==state.active.template||state.active.template==='blank'?'OCCURRENCE':esc(state.active.title)} • ${fmtDate(w.startedAt)}</strong><div class="previous-set-list">${sets.map(s=>`<div>${esc(formatEntry(s))}</div>`).join('')}</div>${progressionHint(w,logger.exerciseId)}`;}
 
 function previousWorkoutEntry(exId){const ws=[...state.workouts].sort((a,b)=>new Date(b.startedAt)-new Date(a.startedAt));for(const w of ws){const entries=w.sets.filter(s=>s.exerciseId===exId);if(entries.length)return entries[entries.length-1];}return null;}
 function entryByEditRef(){if(!logger.entryId)return null;if(logger.editScope==='active')return state.active?.sets.find(s=>s.id===logger.entryId)||null;if(logger.editScope==='history'){const w=state.workouts.find(w=>w.id===logger.workoutId);return w?.sets.find(s=>s.id===logger.entryId)||null;}return null;}
@@ -336,10 +387,11 @@ function openLogger(exId,edit=null){
   renderLoggerFields(existing);renderPreviousComparable();renderTodayEntries();document.getElementById('deleteEntryBtn').classList.toggle('hidden',!existing);document.getElementById('saveEntryBtn').textContent=existing?'SAVE CHANGES ✓':'LOG ✓';document.getElementById('saveEntryTopBtn').textContent=existing?'SAVE CHANGES ✓':'LOG SET ✓';openSheet('logSheet');
 }
 function renderLoggerFields(existing=null){
+  resetHoldTimer();
   const e=exercise(logger.exerciseId);if(!e)return;document.getElementById('sheetTitle').textContent=e.name;const seed=existing||lastActiveEntry(e.id)||previousWorkoutEntry(e.id)||{};const f=document.getElementById('logFields');let html='';const spec=targetSpec(e.id);if(state.active&&logger.editScope!=='history'){const target=currentTargetSets(e.id);html+=`<div class="target-editor"><div><strong>Today's set target</strong><small>Starting target only — autoregulate freely.</small></div><input id="fTargetSets" type="number" min="0" step="1" value="${target??''}" placeholder="N/A" /></div>${(prescriptionText(e.id)||spec.note)?`<div class="target-guidance">${prescriptionText(e.id)?`<strong>Prescription:</strong> ${esc(prescriptionText(e.id))} • Rest ${esc(restLabel(e).replace(' recovery',''))}`:''}${spec.note?`<small>${esc(spec.note)}</small>`:''}</div>`:''}`;}
   switch(e.mode){
     case 'strength':{
-      const ws=weightOptions(e.weightSource||'generic');html+=`<div class="field-grid">${selectHtml('fWeight','Weight (lb)',ws,seed.weight??ws[0])}${repsHtml('fReps',e.perSide?'Reps / side':'Reps',seed.reps??10)}${selectHtml('fRir','RIR',RIR_VALUES,seed.rir||'2')}</div>`;
+      const ws=['lying_cable_fly','triceps_pressdown','cable_triceps_kickback','lying_db_triceps_extension','hammer_curl','cable_chest_fly'].includes(e.id)?Array.from({length:161},(_,i)=>i*2.5):weightOptions(e.weightSource||'generic');html+=`<div class="field-grid">${selectHtml('fWeight',e.weightSource==='db'?'Weight / DB (lb)':['lying_cable_fly','cable_chest_fly'].includes(e.id)?'Weight / arm (lb)':'Weight (lb)',ws,seed.weight??ws[0])}${repsHtml('fReps',e.perSide?'Reps / side':'Reps',seed.reps??10)}${selectHtml('fRir','RIR',RIR_VALUES,seed.rir||'2')}</div>`;
       break;
     }
     case 'bodyweight':{
@@ -351,7 +403,7 @@ function renderLoggerFields(existing=null){
     case 'hold':html+=`<div class="field-grid">${selectHtml('fWeight','Added lb',weightOptions('bodyweight'),seed.weight??0)}${durationFields(seed.durationSeconds||seed.holdSeconds||30)}${rpeHtml(seed.rpe||'7')}</div>`;break;
     case 'plank':html+=`<div class="field-grid">${selectHtml('fWeight','Added lb',VEST_WEIGHTS,seed.weight??0)}${durationFields(seed.durationSeconds||seed.holdSeconds||60)}${rpeHtml(seed.rpe||'7')}</div>`;break;
     case 'plankpull':html+=`<div class="field-grid">${selectHtml('fWeight','Weight lb',weightOptions(e.weightSource||'generic'),seed.weight??25)}${repsHtml('fReps','Pull-through reps',seed.reps??10)}${selectHtml('fRir','RIR',RIR_VALUES,seed.rir||'2')}</div><div class="field-grid two">${durationFields(seed.durationSeconds||60,'up')}</div>`;break;
-    case 'stepdown':html+=`<div class="field-grid four">${selectHtml('fWeight','Added lb',VEST_WEIGHTS,seed.weight??0)}${repsHtml('fReps','Reps / side',seed.reps??10)}${selectHtml('fStepHeight','Step height',STEP_HEIGHTS,seed.stepHeight||'Treadmill')}${rpeHtml(seed.rpe||'7')}</div>`;break;
+    case 'stepdown':html+=`<div class="field-grid four">${numberHtml('fWeight','External lb',seed.weight??0,0.5)}${repsHtml('fReps','Reps / side',seed.reps??10)}${selectHtml('fStepHeight','Step height',STEP_HEIGHTS,seed.stepHeight||'Treadmill')}${rpeHtml(seed.rpe||'7')}${numberHtml('fVest','Vest lb',seed.vestWeight??0,2)}${numberHtml('fBodyweight','Bodyweight lb',seed.bodyweight??state.settings.bodyweight,0.1)}${selectHtml('fSupport','Support',['None','Light touch','Handrail','Other'],seed.support||'None')}</div>`;break;
     case 'pushup':html+=`<div class="field-grid four">${selectHtml('fWeight','Added lb',VEST_WEIGHTS,seed.weight??0)}${repsHtml('fReps','Reps',seed.reps??10)}${selectHtml('fStyle','Style',PUSH_STYLES,seed.style||'Normal')}${selectHtml('fSetup','Setup',PUSH_SETUPS,seed.setup||'Flat')}</div><div class="field-grid two">${selectHtml('fRir','RIR',RIR_VALUES,seed.rir||'2')}</div>`;break;
     case 'carry':html=carryFields(e,seed);break;
     case 'treadmill':html=treadmillFields(e,seed);break;
@@ -359,7 +411,10 @@ function renderLoggerFields(existing=null){
     case 'sled':html+=`<div class="field-grid four">${numberHtml('fWeight','Sled lb',seed.weight??0,5,0)}${numberHtml('fDistance','Distance ft',seed.distanceFt??100,1,0)}${selectHtml('fDirection','Direction',SLED_DIRECTIONS,seed.direction||'Forward')}${durationFields(seed.durationSeconds||0)}</div>`;break;
     default:html+=`<div class="field-grid">${numberHtml('fWeight','Weight',seed.weight??0,5,0)}${repsHtml('fReps','Reps',seed.reps??10)}${selectHtml('fRir','RIR',RIR_VALUES,seed.rir||'2')}</div>`;
   }
-  f.innerHTML=html;renderCommonFields(existing);
+  if(['plank','hold'].includes(e.mode))html+=`<div class="hold-timer"><strong id="holdDisplay">0:00</strong><small id="holdStatus">5 sec prep • 5 sec finish compensation</small><div class="hold-actions"><button class="primary" id="holdStart">Start</button><button class="secondary" id="holdFinish" disabled>Finish</button><button class="secondary" id="holdReset">Reset</button></div></div>`;
+ if(e.mode==='strength')html+=`<div class="field-grid two">${numberHtml('fPartials','Partial reps',existing?.partials??0,1)}${numberHtml('fFailed','Failed / assisted reps',existing?.failedReps??0,1)}</div>`;
+ if(state.active&&logger.editScope!=='history'&&!existing)html+=`<button class="secondary full" id="skipSetBtn">Skip a prescribed set</button>`;
+ f.innerHTML=html;renderCommonFields(existing);
 }
 function carryFields(e,seed){
   const loadType=seed.loadType||'KB';const weights=loadType==='KB'?KB_WEIGHTS:loadType==='DB'?CARRY_DB_WEIGHTS:VEST_WEIGHTS.filter(x=>x>0);
@@ -381,12 +436,12 @@ function readLoggerEntry(){
   if(base.exerciseId&&base.exerciseId!==e.id){['weight','reps','negatives','partials','holdSeconds','durationSeconds','assist','stepHeight','style','setup','loadType','carryWeight','vestWeight','distanceFt','side','speed','incline','distanceMiles','calories','avgHr','maxHr','runSpeed','runIncline','runSeconds','walkSpeed','walkIncline','walkSeconds','cycles','direction'].forEach(k=>delete out[k]);}
   const val=id=>number(document.getElementById(id)?.value);
   switch(e.mode){
-    case'strength':out.weight=val('fWeight');out.reps=val('fReps');break;
+    case'strength':out.weight=val('fWeight');out.reps=val('fReps');out.partials=val('fPartials');out.failedReps=val('fFailed');break;
     case'bodyweight':out.weight=val('fWeight');out.reps=val('fReps');out.negatives=val('fNegatives');out.holdSeconds=val('fHold');if(document.getElementById('fPullupType'))out.pullupType=document.getElementById('fPullupType').value;break;
     case'assisted':out.assist=val('fAssist');out.reps=val('fReps');break;
     case'hold':case'plank':out.weight=val('fWeight');out.durationSeconds=readDuration();out.holdSeconds=out.durationSeconds;break;
     case'plankpull':out.weight=val('fWeight');out.reps=val('fReps');out.durationSeconds=readDuration('up');break;
-    case'stepdown':out.weight=val('fWeight');out.reps=val('fReps');out.stepHeight=document.getElementById('fStepHeight').value;break;
+    case'stepdown':out.weight=val('fWeight');out.reps=val('fReps');out.stepHeight=document.getElementById('fStepHeight').value;out.vestWeight=val('fVest');out.bodyweight=val('fBodyweight');out.support=document.getElementById('fSupport').value;break;
     case'pushup':out.weight=val('fWeight');out.reps=val('fReps');out.style=document.getElementById('fStyle').value;out.setup=document.getElementById('fSetup').value;break;
     case'carry':out.loadType=document.getElementById('fLoadType').value;out.carryWeight=val('fCarryWeight');out.vestWeight=val('fVest');out.distanceFt=val('fDistance');out.durationSeconds=readDuration();if(document.getElementById('fSide'))out.side=document.getElementById('fSide').value;break;
     case'treadmill':out.speed=val('fSpeed');out.incline=val('fIncline');out.durationSeconds=readDuration();out.vestWeight=val('fVest');out.distanceMiles=document.getElementById('fDistanceMiles').value===''?+(out.speed*out.durationSeconds/3600).toFixed(3):val('fDistanceMiles');out.calories=val('fCalories')||'';out.avgHr=val('fAvgHr')||'';out.maxHr=val('fMaxHr')||'';break;
@@ -397,7 +452,7 @@ function readLoggerEntry(){
 }
 function saveLoggerEntry(){
   if(state.active&&logger.editScope!=='history'&&document.getElementById('fTargetSets')){state.active.targetSets=state.active.targetSets||{};const raw=document.getElementById('fTargetSets').value.trim();state.active.targetSets[logger.exerciseId]=raw===''?null:Math.max(0,Math.round(number(raw)));}
-  const out=readLoggerEntry();if(logger.editScope==='active'){const i=state.active.sets.findIndex(s=>s.id===logger.entryId);if(i>=0)state.active.sets[i]=out;}
+  const out=readLoggerEntry();if(out.skipped&&!entrySetTypes(out).includes('Skipped')&&[out.reps,out.durationSeconds,out.holdSeconds].some(v=>number(v)>0))delete out.skipped;if(logger.editScope==='active'){const i=state.active.sets.findIndex(s=>s.id===logger.entryId);if(i>=0)state.active.sets[i]=out;}
   else if(logger.editScope==='history'){const w=state.workouts.find(w=>w.id===logger.workoutId),i=w?.sets.findIndex(s=>s.id===logger.entryId);if(w&&i>=0)w.sets[i]=out;}
   else{if(!state.active)return;state.active.sets.push(out);}
   saveState();closeSheets();if(state.active&&currentView==='workout')renderWorkout();if(currentView==='history')renderHistory();toast(logger.editScope?'Entry updated':'Logged');
@@ -419,10 +474,10 @@ function formatEntry(s,e=exercise(s.exerciseId)){
     case'sled':t=`${fmtNum(s.weight)} lb • ${fmtNum(s.distanceFt)} ft • ${s.direction||'Forward'}${s.durationSeconds?` • ${fmtDuration(s.durationSeconds)}`:''}`;break;
     default:t=`${fmtNum(s.weight)} × ${fmtNum(s.reps)}${rir}`;
   }
-  const types=entrySetTypes(s).filter(x=>x!=='Working');if(types.length)t+=` • ${types.join(' + ')}`;if(s.pullupType==='Partial')t+=' • Partial';if(s.quickNote)t+=` • ${s.quickNote}`;if(s.limiters?.length)t+=` • Limited: ${s.limiters.join(' + ')}`;return t;
+  if(s.skipped)return 'Skipped set';if(s.partials&&e.mode==='strength')t+=` • ${s.partials} partial reps`;if(s.failedReps)t+=` • ${s.failedReps} failed/assisted`;if(e.mode==='stepdown'){if(s.vestWeight)t+=` • vest ${s.vestWeight} lb`;if(s.bodyweight)t+=` • BW ${s.bodyweight} lb`;if(s.support)t+=` • ${s.support}`;}const types=entrySetTypes(s).filter(x=>x!=='Working');if(types.length)t+=` • ${types.join(' + ')}`;if(s.pullupType==='Partial')t+=' • Partial';if(s.quickNote)t+=` • ${s.quickNote}`;if(s.limiters?.length)t+=` • Limited: ${s.limiters.join(' + ')}`;return t;
 }
 function fmtNum(v,d=0){const n=number(v);return Number.isInteger(n)?String(n):n.toFixed(d||1).replace(/\.0+$/,'');}
-function estimated1RM(s,e=exercise(s.exerciseId)){if(!e?.e1rm||e.mode!=='strength'||!s.weight||!s.reps||s.reps>12||s.rir==='FAIL'||s.rir==='6+')return null;const rir=Number(s.rir||0);const effective=s.reps+(Number.isFinite(rir)?rir:0);return s.weight*(1+effective/30);}
+function estimated1RM(s,e=exercise(s.exerciseId)){if(!isWorking(s)||s.partials||!e?.e1rm||e.mode!=='strength'||!s.weight||!s.reps||s.reps>12||s.rir==='FAIL'||s.rir==='6+')return null;const rir=Number(s.rir||0);const effective=s.reps+(Number.isFinite(rir)?rir:0);return s.weight*(1+effective/30);}
 
 function renderHistory(){
   document.querySelectorAll('[data-range]').forEach(b=>b.classList.toggle('active',b.dataset.range===historyRange));const cutoff=historyRange==='all'?0:Date.now()-Number(historyRange)*86400000;const ws=state.workouts.filter(w=>new Date(w.startedAt).getTime()>=cutoff).sort((a,b)=>new Date(b.startedAt)-new Date(a.startedAt));const entries=ws.flatMap(w=>w.sets);document.getElementById('historySummary').innerHTML=`<div class="summary-box"><strong>${ws.length}</strong><span>workouts</span></div><div class="summary-box"><strong>${entries.length}</strong><span>entries</span></div><div class="summary-box"><strong>${new Set(entries.map(s=>s.exerciseId)).size}</strong><span>exercises</span></div>`;
@@ -437,13 +492,13 @@ function groupedText(w){let out=`${w.title} — ${fmtDate(w.startedAt)}\n`;if(w.
 function timelineText(w){let out=`${w.title} — ${fmtDate(w.startedAt)}\nFULL ROTATION\n`;if(w.sessionFocus)out+=`Session focus: ${w.sessionFocus}\n`;out+='\n'+muscleExportText(w);const sorted=[...w.sets].sort((a,b)=>new Date(a.timestamp)-new Date(b.timestamp)),last={};sorted.forEach((s,i)=>{const name=exercise(s.exerciseId)?.name||s.exerciseId;const gap=last[s.exerciseId]?(new Date(s.timestamp)-new Date(last[s.exerciseId]))/1000:null;out+=`${String(i+1).padStart(2,'0')}. ${fmtClock(s.timestamp)} — ${name}: ${formatEntry(s)}${gap!=null?` • ${fmtDuration(gap)} since prior ${name}`:''}${s.note?` — ${s.note}`:''}\n`;last[s.exerciseId]=s.timestamp;});if(w.notes)out+=`\nWorkout notes:\n${w.notes}\n`;return out.trim();}
 async function copyText(text,msg){try{await navigator.clipboard.writeText(text);toast(msg);}catch{const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();toast(msg);}}
 
-function openFinish(){if(!state.active)return;document.getElementById('finishSummary').innerHTML=`<strong>${state.active.sets.length} entries</strong><p>${new Set(state.active.sets.map(s=>s.exerciseId)).size} exercises • ${fmtDuration((Date.now()-new Date(state.active.startedAt))/1000)}</p>`;document.getElementById('workoutNotes').value=state.active.notes||'';openSheet('finishSheet');}
+function openFinish(){if(!state.active)return;document.getElementById('finishSummary').innerHTML=`<strong>${state.active.sets.length} entries</strong><p>${state.active.sets.filter(isWorking).length} working • ${state.active.sets.filter(s=>entrySetTypes(s).includes('Warmup')).length} warmups • ${state.active.sets.filter(s=>s.skipped).length} explicitly skipped • ${fmtDuration((Date.now()-new Date(state.active.startedAt))/1000)}</p>`;document.getElementById('workoutNotes').value=state.active.notes||'';openSheet('finishSheet');}
 function currentWorkoutForCopy(){if(!state.active)return null;state.active.sessionFocus=document.getElementById('sessionFocusInput')?.value.trim()||state.active.sessionFocus||'';state.active.notes=document.getElementById('workoutNotes')?.value.trim()||state.active.notes||'';return state.active;}
 function saveFinishedWorkout(){if(!state.active)return;state.active.sessionFocus=document.getElementById('sessionFocusInput')?.value.trim()||state.active.sessionFocus||'';state.active.notes=document.getElementById('workoutNotes').value.trim();state.active.endedAt=nowIso();state.workouts.push(clone(state.active));state.active=null;saveState();clearInterval(sessionTimer);closeSheets();showView('home');toast('Workout saved');}
 
-function renderTemplates(){const locked=!!state.active;document.getElementById('templateLockedNotice').classList.toggle('hidden',!locked);document.getElementById('templateEditor').classList.toggle('template-disabled',locked);document.getElementById('templateAddSuperset').disabled=locked;document.getElementById('createCustomExerciseBtn').disabled=locked;document.querySelectorAll('[data-template-tab]').forEach(b=>b.classList.toggle('active',b.dataset.templateTab===templateTab));const t=state.templates[templateTab];let html='';t.supersets.forEach(ss=>{html+=`<div class="superset-box template-section"><div class="superset-head"><div><div class="eyebrow">TEMPLATE SUPERSET</div><h3>${esc(ss.name)}</h3></div><div class="superset-actions"><button class="mini-btn" data-template-add-section="ss:${ss.id}">+ Exercise</button><button class="mini-btn danger-text" data-delete-template-ss="${ss.id}">Delete</button></div></div><div class="exercise-list sortable-list" data-template="1" data-section-key="ss:${ss.id}">${renderTemplateRows(ss.exerciseIds,`ss:${ss.id}`)}</div></div>`;});html+=templateSectionHtml('Favorites','favorites',t.favorites,'★ go-to exercises');html+=templateSectionHtml('Rest','rest',t.rest,'Other exercises preloaded into this workout');document.getElementById('templateEditor').innerHTML=html;bindDragHandles();}
+function renderTemplates(){document.getElementById('presetTabs').innerHTML=[...ROTATION,'A','B'].map(id=>`<button class="chip" data-template-tab="${id}">${esc(state.templates[id].name)}</button>`).join('');const locked=!!state.active;document.getElementById('templateLockedNotice').classList.toggle('hidden',!locked);document.getElementById('templateEditor').classList.toggle('template-disabled',locked);document.getElementById('templateAddSuperset').disabled=locked;document.getElementById('createCustomExerciseBtn').disabled=locked;document.querySelectorAll('[data-template-tab]').forEach(b=>b.classList.toggle('active',b.dataset.templateTab===templateTab));const t=state.templates[templateTab];let html='';t.supersets.forEach(ss=>{html+=`<div class="superset-box template-section"><div class="superset-head"><div><div class="eyebrow">${ss.kind==='straight'?'STRAIGHT SETS':'TEMPLATE SUPERSET'}</div><h3>${esc(ss.name)}</h3></div><div class="superset-actions"><button class="mini-btn" data-template-add-section="ss:${ss.id}">+ Exercise</button><button class="mini-btn danger-text" data-delete-template-ss="${ss.id}">Delete</button>${ROTATION.includes(templateTab)?`<button class="mini-btn" data-group-up="${ss.id}">↑</button><button class="mini-btn" data-group-down="${ss.id}">↓</button>`:''}</div></div><div class="exercise-list sortable-list" data-template="1" data-section-key="ss:${ss.id}">${renderTemplateRows(ss.exerciseIds,`ss:${ss.id}`)}</div></div>`;});html+=templateSectionHtml('Favorites','favorites',t.favorites,'★ go-to exercises');html+=templateSectionHtml('Rest','rest',t.rest,'Other exercises preloaded into this workout');document.getElementById('templateEditor').innerHTML=html;bindDragHandles();}
 function templateSectionHtml(title,key,ids,sub){return `<div class="template-section"><div class="template-section-head"><div><h3>${title}</h3><small>${sub}</small></div><button class="mini-btn" data-template-add-section="${key}">+ Exercise</button></div><div class="exercise-list sortable-list" data-template="1" data-section-key="${key}">${renderTemplateRows(ids,key)}</div></div>`;}
-function renderTemplateRows(ids,key){if(!ids.length)return'<div class="empty-box">Nothing here.</div>';return ids.map(id=>{const e=exercise(id);return `<div class="template-row" data-exercise-id="${id}"><div class="drag-handle" data-drag-handle>≡</div><div><strong>${esc(e?.name||id)}</strong><small>${esc(e?.equipment||'')} • ${restLabel(e)}</small></div><div class="card-actions">${key==='favorites'?`<button class="mini-btn active" data-template-star="${id}">★</button>`:key==='rest'?`<button class="mini-btn" data-template-star="${id}">☆</button>`:''}<button class="mini-btn" data-template-move-ss="${id}">+SS</button><button class="mini-btn danger-text" data-template-remove="${id}">×</button></div></div>`;}).join('');}
+function renderTemplateRows(ids,key){if(!ids.length)return'<div class="empty-box">Nothing here.</div>';return ids.map(id=>{const e=exercise(id);return `<div class="template-row" data-exercise-id="${id}"><div class="drag-handle" data-drag-handle>≡</div><div><strong>${esc(e?.name||id)}</strong><small>${esc(e?.equipment||'')} • ${restLabel(e)}</small>${ROTATION.includes(templateTab)?`<small>${esc(targetSpec(id,templateTab).reps||'')} · ${defaultTargetSets(id,templateTab)??'—'} sets</small><button class="mini-btn" data-edit-rx="${id}">Edit target</button><button class="mini-btn" data-substitute="${id}">Substitute</button>`:''}</div><div class="card-actions">${key==='favorites'?`<button class="mini-btn active" data-template-star="${id}">★</button>`:key==='rest'?`<button class="mini-btn" data-template-star="${id}">☆</button>`:''}<button class="mini-btn" data-template-move-ss="${id}">+SS</button><button class="mini-btn danger-text" data-template-remove="${id}">×</button></div></div>`;}).join('');}
 function templateAllIds(t){return unique([...t.supersets.flatMap(s=>s.exerciseIds),...t.favorites,...t.rest]);}
 function removeTemplateId(t,id){t.supersets.forEach(s=>s.exerciseIds=s.exerciseIds.filter(x=>x!==id));t.favorites=t.favorites.filter(x=>x!==id);t.rest=t.rest.filter(x=>x!==id);}
 function addTemplateSuperset(){const t=state.templates[templateTab],n=t.supersets.length+1;t.supersets.push({id:uid(`${templateTab}_ss`),name:`Superset ${n}`,exerciseIds:[]});saveState();renderTemplates();}
@@ -452,8 +507,8 @@ function toggleTemplateStar(id){const t=state.templates[templateTab];if(t.favori
 function moveTemplateToSuperset(id,ssId){const t=state.templates[templateTab];removeTemplateId(t,id);t.supersets.find(s=>s.id===ssId)?.exerciseIds.push(id);saveState();renderTemplates();}
 
 function openExercisePicker(context){pickerContext=context;document.getElementById('pickerTitle').textContent=context?.title||'Add exercise';document.getElementById('exerciseSearch').value='';renderExercisePicker();openSheet('exercisePickerSheet');}
-function renderExercisePicker(){const q=document.getElementById('exerciseSearch').value.trim().toLowerCase();let unavailable=new Set();if(pickerContext?.scope==='active')unavailable=new Set(allActiveIds());if(pickerContext?.scope==='template')unavailable=new Set(templateAllIds(state.templates[templateTab]));const list=state.exercises.filter(e=>!unavailable.has(e.id)&&(!q||`${e.name} ${e.equipment}`.toLowerCase().includes(q))).sort((a,b)=>a.name.localeCompare(b.name));document.getElementById('exercisePickerList').innerHTML=list.length?list.map(e=>`<button class="picker-item" data-pick-exercise="${e.id}"><strong>${esc(e.name)}</strong><small>${esc(e.equipment)}<br>${esc(restLabel(e))}</small></button>`).join(''):'<div class="empty-box">No matches.</div>';}
-function pickExercise(id){const c=pickerContext;if(!c)return;if(c.scope==='active'){if(c.section?.startsWith('ss:')){addActiveExercise(id,'rest');moveActiveToSuperset(id,c.section.slice(3));}else addActiveExercise(id,c.section||'rest');}else if(c.scope==='template'){const t=state.templates[templateTab];if(c.section?.startsWith('ss:'))t.supersets.find(s=>s.id===c.section.slice(3))?.exerciseIds.push(id);else t[c.section||'rest'].push(id);saveState();renderTemplates();}closeSheets();}
+function renderExercisePicker(){const q=document.getElementById('exerciseSearch').value.trim().toLowerCase();let unavailable=new Set();if(pickerContext?.scope==='active')unavailable=new Set(allActiveIds());if(['template','substitute'].includes(pickerContext?.scope))unavailable=new Set(templateAllIds(state.templates[templateTab]));const list=state.exercises.filter(e=>!unavailable.has(e.id)&&(!q||`${e.name} ${e.equipment}`.toLowerCase().includes(q))).sort((a,b)=>a.name.localeCompare(b.name));document.getElementById('exercisePickerList').innerHTML=list.length?list.map(e=>`<button class="picker-item" data-pick-exercise="${e.id}"><strong>${esc(e.name)}</strong><small>${esc(e.equipment)}<br>${esc(restLabel(e))}</small></button>`).join(''):'<div class="empty-box">No matches.</div>';}
+function pickExercise(id){const c=pickerContext;if(!c)return;if(c.scope==='active'){if(c.section?.startsWith('ss:')){addActiveExercise(id,'rest');moveActiveToSuperset(id,c.section.slice(3));}else addActiveExercise(id,c.section||'rest');}else if(c.scope==='substitute'){const t=state.templates[templateTab],old=c.oldId;for(const list of [...t.supersets.map(x=>x.exerciseIds),t.favorites,t.rest]){const i=list.indexOf(old);if(i>=0)list[i]=id;}t.specs=t.specs||{};const spec=targetSpec(old,templateTab);t.specs[id]={...spec,perSide:!!exercise(id)?.perSide};delete t.specs[old];saveState();renderTemplates();}else if(c.scope==='template'){const t=state.templates[templateTab];if(c.section?.startsWith('ss:'))t.supersets.find(s=>s.id===c.section.slice(3))?.exerciseIds.push(id);else t[c.section||'rest'].push(id);saveState();renderTemplates();}closeSheets();}
 function openSupersetPicker(id,scope='active'){supersetMoveContext={id,scope};const supersets=scope==='active'?state.active.layout.supersets:state.templates[templateTab].supersets;document.getElementById('supersetPickerList').innerHTML=supersets.length?supersets.map(s=>`<button class="secondary full" data-choose-ss="${s.id}">${esc(s.name)}</button>`).join('')+'<button class="secondary full" data-create-and-move-ss>+ New superset</button>':'<button class="primary full" data-create-and-move-ss>+ Create first superset</button>';openSheet('supersetPickerSheet');}
 function chooseSuperset(id){if(supersetMoveContext.scope==='active')moveActiveToSuperset(supersetMoveContext.id,id);else moveTemplateToSuperset(supersetMoveContext.id,id);closeSheets();}
 function createSupersetAndMove(){if(supersetMoveContext.scope==='active'){addLiveSuperset();const ss=state.active.layout.supersets.at(-1);moveActiveToSuperset(supersetMoveContext.id,ss.id);}else{addTemplateSuperset();const ss=state.templates[templateTab].supersets.at(-1);moveTemplateToSuperset(supersetMoveContext.id,ss.id);}closeSheets();}
@@ -464,7 +519,7 @@ function renderSettings(){document.getElementById('bodyweightInput').value=state
 function saveSettings(){state.settings.bodyweight=number(document.getElementById('bodyweightInput').value);['heavy','compound','accessory','small','skill','core'].forEach(k=>state.settings.restDefaults[k]=number(document.getElementById(`${k}RestInput`).value));saveState();toast('Settings saved');}
 
 function csvEscape(v){const s=String(v??'');return /[",\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;}
-function exportCsv(){const head=['workout_id','workout_title','workout_start','workout_end','session_focus','workout_notes','entry_timestamp','exercise','equipment','mode','set_type','set_types','rir','rpe','quick_note','limiters','limiter_note','entry_note','weight_lb','reps','negatives','hold_seconds','assist_lb','step_height','style','setup','load_type','carry_weight_lb','vest_lb','distance_ft','duration_seconds','speed_mph','incline_percent','distance_miles','calories','avg_hr','max_hr','run_speed','run_seconds','walk_speed','walk_seconds','cycles','sled_direction','primary_muscles','secondary_muscles'];const rows=[head];state.workouts.forEach(w=>w.sets.forEach(s=>{const e=exercise(s.exerciseId);rows.push([w.id,w.title,w.startedAt,w.endedAt,w.sessionFocus||'',w.notes||'',s.timestamp,e?.name||s.exerciseId,e?.equipment||'',e?.mode||'',s.setType||'',entrySetTypes(s).join('|'),s.rir||'',s.rpe||'',s.quickNote||'',(s.limiters||[]).join('|'),s.limiterNote||'',s.note||'',s.weight||'',s.reps||'',s.negatives||'',s.holdSeconds||s.durationSeconds||'',s.assist||'',s.stepHeight||'',s.style||'',s.setup||'',s.loadType||'',s.carryWeight||'',s.vestWeight||'',s.distanceFt||'',s.durationSeconds||'',s.speed||'',s.incline||'',s.distanceMiles||'',s.calories||'',s.avgHr||'',s.maxHr||'',s.runSpeed||'',s.runSeconds||'',s.walkSpeed||'',s.walkSeconds||'',s.cycles||'',s.direction||'',(e?.primary||[]).join('|'),(e?.secondary||[]).join('|')]);}));download(`farmer-jim-v050-${new Date().toISOString().slice(0,10)}.csv`,rows.map(r=>r.map(csvEscape).join(',')).join('\n'),'text/csv');}
+function exportCsv(){const head=['workout_id','workout_title','workout_start','workout_end','session_focus','workout_notes','entry_timestamp','exercise','equipment','mode','set_type','set_types','rir','rpe','quick_note','limiters','limiter_note','entry_note','weight_lb','reps','negatives','hold_seconds','assist_lb','step_height','style','setup','load_type','carry_weight_lb','vest_lb','distance_ft','duration_seconds','speed_mph','incline_percent','distance_miles','calories','avg_hr','max_hr','run_speed','run_seconds','walk_speed','walk_seconds','cycles','sled_direction','primary_muscles','secondary_muscles'];const rows=[head];state.workouts.forEach(w=>w.sets.forEach(s=>{const e=exercise(s.exerciseId);rows.push([w.id,w.title,w.startedAt,w.endedAt,w.sessionFocus||'',w.notes||'',s.timestamp,e?.name||s.exerciseId,e?.equipment||'',e?.mode||'',s.setType||'',entrySetTypes(s).join('|'),s.rir||'',s.rpe||'',s.quickNote||'',(s.limiters||[]).join('|'),s.limiterNote||'',s.note||'',s.weight||'',s.reps||'',s.negatives||'',s.holdSeconds||s.durationSeconds||'',s.assist||'',s.stepHeight||'',s.style||'',s.setup||'',s.loadType||'',s.carryWeight||'',s.vestWeight||'',s.distanceFt||'',s.durationSeconds||'',s.speed||'',s.incline||'',s.distanceMiles||'',s.calories||'',s.avgHr||'',s.maxHr||'',s.runSpeed||'',s.runSeconds||'',s.walkSpeed||'',s.walkSeconds||'',s.cycles||'',s.direction||'',(e?.primary||[]).join('|'),(e?.secondary||[]).join('|')]);}));download(`farmer-jim-v060-${new Date().toISOString().slice(0,10)}.csv`,rows.map(r=>r.map(csvEscape).join(',')).join('\n'),'text/csv');}
 function exportJson(){download(`gym-logger-backup-${new Date().toISOString().slice(0,10)}.json`,JSON.stringify(state,null,2),'application/json');}
 function download(name,text,type){const blob=new Blob([text],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),500);}
 function importJson(file){const r=new FileReader();r.onload=()=>{try{state=migrateState(JSON.parse(r.result));saveState();toast('Backup restored');showView('home');}catch(e){console.error(e);toast('Invalid backup');}};r.readAsText(file);}
@@ -479,6 +534,12 @@ function undoLastSet(){
 }
 function adjustSelect(id,dir){const sel=document.getElementById(id);if(!sel)return;const next=Math.max(0,Math.min(sel.options.length-1,sel.selectedIndex+Number(dir||0)));sel.selectedIndex=next;sel.dispatchEvent(new Event('change',{bubbles:true}));}
 
+let holdStarted=null,holdInterval=null;
+function holdSecondsAt(start,now){return Math.max(0,Math.floor((now-start-10000)/1000));}
+function resetHoldTimer(){clearInterval(holdInterval);holdInterval=null;holdStarted=null;const d=document.getElementById('holdDisplay');if(d){d.textContent='0:00';document.getElementById('holdStatus').textContent='5 sec prep • 5 sec finish compensation';document.getElementById('holdStart').disabled=false;document.getElementById('holdFinish').disabled=true;}}
+function tickHold(){if(holdStarted===null)return;const elapsed=(performance.now()-holdStarted)/1000;const d=document.getElementById('holdDisplay');if(!d){resetHoldTimer();return;}d.textContent=elapsed<5?String(Math.ceil(5-elapsed)):fmtDuration(Math.floor(elapsed-5));document.getElementById('holdStatus').textContent=elapsed<5?'Get into position':'Hold • wait 5 seconds after ending, then Finish';document.getElementById('holdFinish').disabled=elapsed<5;}
+function startHold(){resetHoldTimer();holdStarted=performance.now();document.getElementById('holdStart').disabled=true;tickHold();holdInterval=setInterval(tickHold,100);}
+function finishHold(){if(holdStarted===null)return;const secs=Math.min(3599,holdSecondsAt(holdStarted,performance.now()));resetHoldTimer();document.getElementById('durMin').value=String(Math.floor(secs/60));document.getElementById('durSec').value=String(secs%60);document.getElementById('holdDisplay').textContent=fmtDuration(secs);document.getElementById('holdStatus').textContent='Recorded duration • edit wheels, add notes, then Log Set';}
 // Global event delegation keeps dynamically rendered cards simple.
 document.addEventListener('click',ev=>{
   const b=ev.target.closest('button');if(!b)return;
@@ -488,7 +549,11 @@ document.addEventListener('click',ev=>{
   if(b.id==='backHomeBtn'){showView('home');return;}
   if(b.id==='addSupersetBtn'){addLiveSuperset();return;}
   if(b.id==='undoLastSetBtn'){undoLastSet();return;}
-  if(b.dataset.adjustSelect){adjustSelect(b.dataset.adjustSelect,b.dataset.adjustDir);return;}
+  if(b.id==='holdStart'){startHold();return;}if(b.id==='holdFinish'){finishHold();return;}if(b.id==='holdReset'){resetHoldTimer();return;}
+  if(b.id==='skipSetBtn'){if(!state.active)return;state.active.sets.push({id:uid('set'),exerciseId:logger.exerciseId,mode:exercise(logger.exerciseId).mode,timestamp:nowIso(),setType:'Skipped',setTypes:['Skipped'],skipped:true,note:document.getElementById('setNoteInput').value.trim()});saveState();closeSheets();renderWorkout();return;}
+  if(b.dataset.substitute&&!state.active){openExercisePicker({scope:'substitute',oldId:b.dataset.substitute,title:'Choose substitute'});return;}
+  if((b.dataset.groupUp||b.dataset.groupDown)&&!state.active){const a=state.templates[templateTab].supersets,i=a.findIndex(x=>x.id===(b.dataset.groupUp||b.dataset.groupDown)),j=i+(b.dataset.groupUp?-1:1);if(i>=0&&j>=0&&j<a.length){[a[i],a[j]]=[a[j],a[i]];saveState();renderTemplates();}return;}
+  if(b.dataset.editRx&&!state.active){const id=b.dataset.editRx,t=state.templates[templateTab],old=targetSpec(id,templateTab);const n=prompt('Working sets',old.sets??3);if(n===null||!/^\d+$/.test(n))return;const reps=prompt('Rep range / duration',old.reps||'8–12');if(reps===null)return;const rest=prompt('Rest seconds',old.rest??restTarget(exercise(id)));if(rest===null||!/^\d+$/.test(rest))return;t.specs=t.specs||{};t.specs[id]={...old,sets:Number(n),reps,rest:Number(rest)};saveState();renderTemplates();return;}
   if(b.id==='addExerciseBtn'){openExercisePicker({scope:'active',section:'rest',title:'Add exercise to workout'});return;}
   if(b.id==='finishWorkoutBtn'){openFinish();return;}
   if(b.id==='musclePanelToggle'){document.getElementById('muscleDetail').classList.toggle('hidden');return;}
@@ -504,7 +569,7 @@ document.addEventListener('click',ev=>{
   if(b.dataset.setType){const x=b.dataset.setType;if(x==='Warmup')logger.setTypes=['Warmup'];else{logger.setTypes=(logger.setTypes||[]).filter(v=>v!=='Warmup');if(logger.setTypes.includes(x))logger.setTypes=logger.setTypes.filter(v=>v!==x);else if(logger.setTypes.length<3)logger.setTypes.push(x);if(!logger.setTypes.length)logger.setTypes=['Working'];}document.querySelectorAll('[data-set-type]').forEach(el=>el.classList.toggle('active',logger.setTypes.includes(el.dataset.setType)));return;}
   if(b.dataset.limiter){const x=b.dataset.limiter;logger.limiters=logger.limiters||[];logger.limiters=logger.limiters.includes(x)?logger.limiters.filter(v=>v!==x):[...logger.limiters,x];document.querySelectorAll('[data-limiter]').forEach(el=>el.classList.toggle('active',logger.limiters.includes(el.dataset.limiter)));document.getElementById('limiterExtraWrap').classList.toggle('hidden',!logger.limiters.some(v=>v==='Other'||v==='Pain'));return;}
   if(b.dataset.quickNote){logger.quickNote=logger.quickNote===b.dataset.quickNote?'':b.dataset.quickNote;document.querySelectorAll('[data-quick-note]').forEach(x=>x.classList.toggle('active',x.dataset.quickNote===logger.quickNote));return;}
-  if(b.id==='saveEntryBtn'||b.id==='saveEntryTopBtn'){saveLoggerEntry();return;}
+  if(b.id==='saveEntryBtn'||b.id==='saveEntryTopBtn'){if(holdStarted!==null){toast('Finish or reset the hold timer first');return;}saveLoggerEntry();return;}
   if(b.id==='deleteEntryBtn'){deleteLoggerEntry();return;}
   if(b.dataset.pickExercise){pickExercise(b.dataset.pickExercise);return;}
   if(b.id==='pickerCreateCustomBtn'){const c=pickerContext;closeSheets();openCustomExercise(c);return;}
@@ -536,6 +601,7 @@ document.addEventListener('click',ev=>{
 });
 
 document.addEventListener('change',ev=>{
+ if(ev.target.dataset.pairRest&&state.active){const ss=state.active.layout.supersets.find(x=>x.id===ev.target.dataset.pairRest);if(ss){ss.restSeconds=clamp(number(ev.target.value),0,600);saveState();renderWorkout();}return;}
   if(ev.target.id==='editExerciseSelect'){logger.exerciseId=ev.target.value;renderLoggerFields(entryByEditRef());renderTodayEntries();return;}
   if(ev.target.id==='historyExerciseSelect'){renderExerciseHistory(ev.target.value);return;}
   if(ev.target.id==='fLoadType'){reorderCarryWeights();return;}
