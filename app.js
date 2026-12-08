@@ -1,5 +1,5 @@
 const STORE_KEY='cameronGymLoggerV01'; // intentionally unchanged so V0.1 data survives the upgrade
-const APP_VERSION='0.6.0';
+const APP_VERSION='0.6.1';
 const LEGACY_SAFETY_KEY='cameronGymLoggerV01_preV02_safety';
 const nowIso=()=>new Date().toISOString();
 const uid=(p='id')=>`${p}_${Math.random().toString(36).slice(2,8)}${Date.now().toString(36)}`;
@@ -133,7 +133,9 @@ builtins.push(
   ex('overhead_triceps_extension','Overhead Triceps Extension','Cable / DB','strength','accessory',['Triceps'],[],{weightSource:'generic'}),
   ex('hip_thrust','Barbell Hip Thrust','Barbell','strength','compound',['Glutes'],['Hamstrings'],{weightSource:'barbell'}),
   ex('leg_press','Leg Press','Machine','strength','heavy',['Quads','Glutes'],['Hamstrings'],{weightSource:'machine'}),
-  ex('pec_deck','Pec Deck','Machine','strength','accessory',['Chest'],['Front Delts'],{weightSource:'machine'}),
+  ex('pec_deck','Machine Pec Fly','Machine','strength','accessory',['Chest'],['Front Delts'],{weightSource:'machine'}),
+  ex('machine_lateral_raise','Machine Lateral Raise','Machine','strength','small',['Side Delts'],[],{weightSource:'machine',restOverride:60}),
+  ex('machine_triceps_extension','Machine Triceps Extension','Machine','strength','accessory',['Triceps'],[],{weightSource:'machine',restOverride:75}),
   ex('chest_press','Chest Press Machine','Machine','strength','compound',['Chest'],['Triceps','Front Delts'],{weightSource:'machine'}),
   ex('lying_cable_fly','Lying Cable Chest Fly','Cable','strength','accessory',['Chest'],['Front Delts'],{weightSource:'machine'}),
   ex('triceps_pressdown','Cable Triceps Pressdown','Cable','strength','accessory',['Triceps'],[],{weightSource:'machine'}),
@@ -146,7 +148,7 @@ function makeProgram(id,name,groups){
  return {id,name,supersets,favorites:[],rest:[],specs};
 }
 const programs={
- push_a:makeProgram('push_a','Push A — Strength',[[['smith_bench',3,'4–7',210]],[['incline_smith',2,'6–10',180]],[['cable_chest_fly',2,'10–15',90]],[['lateral_raise',3,'12–20',75],['step_up',2,'8–12 / leg',75,true]],[['triceps_extension',3,'8–15',75],['pallof_press',3,'10–15 / side',75,true]]]),
+ push_a:makeProgram('push_a','Push A — Strength',[[['smith_bench',3,'4–7',210]],[['incline_smith',2,'6–10',180]],[['pec_deck',2,'10–15',90]],[['machine_lateral_raise',3,'12–20',75],['step_up',2,'8–12 / leg',75,true]],[['machine_triceps_extension',3,'8–15',75],['pallof_press',3,'10–15 / side',75,true]]]),
  pull_b:makeProgram('pull_b','Pull B — Strength',[[['assisted_pullup',3,'5–8',180]],[['chest_supported_row',3,'6–10',180]],[['preacher_curl',3,'8–12',75],['seated_leg_curl',2,'10–15',75]],[['rear_delt_fly',3,'12–20',75],['calf_raise',3,'12–20',75]]]),
  push_c:makeProgram('push_c','Push C — Hypertrophy',[[['incline_smith',3,'8–12',180]],[['db_bench',2,'8–12',120]],[['cable_chest_fly',2,'12–20',90]],[['shoulder_press',2,'8–12',120]],[['lateral_raise',3,'12–20',75]],[['overhead_triceps_extension',3,'10–15',75],['stepdown',2,'8–12 / leg',75,true]]]),
  pull_d:makeProgram('pull_d','Pull D — Hypertrophy',[[['lat_pulldown',3,'8–12',120]],[['cable_row',3,'10–15',120]],[['hammer_curl',3,'10–15',75],['hanging_knee_raise',3,'10–20',75]],[['rear_delt_fly',3,'12–20',75]]]),
@@ -206,11 +208,24 @@ function loadState(){
 
 function migrateState(old){
   if(!old || typeof old!=='object' || !Array.isArray(old.workouts) || !Array.isArray(old.exercises))throw new Error('Invalid backup');
-  if(['0.5.0','0.6.0'].includes(old.version)){
+  if(['0.5.0','0.6.0','0.6.1'].includes(old.version)){
     const s=clone(old);s.version=APP_VERSION;
     s.settings={...freshState().settings,...s.settings,restDefaults:{...freshState().settings.restDefaults,...s.settings?.restDefaults}};
     for(const e of builtins)if(!s.exercises.some(x=>x.id===e.id))s.exercises.push(clone(e));
     s.templates=s.templates||{};for(const [id,t] of Object.entries(defaultTemplates))if(!s.templates[id])s.templates[id]=clone(t);
+    if(old.version!=='0.6.1'){
+      const pec=s.exercises.find(e=>e.id==='pec_deck');if(pec&&pec.name==='Pec Deck')pec.name='Machine Pec Fly';
+      const t=s.templates.push_a;
+      const swaps={cable_chest_fly:'pec_deck',lateral_raise:'machine_lateral_raise',triceps_extension:'machine_triceps_extension'};
+      if(t){
+        for(const [from,to] of Object.entries(swaps)){
+          if([...(t.supersets||[]).flatMap(g=>g.exerciseIds||[]),...(t.favorites||[]),...(t.rest||[])].includes(to))continue;
+          for(const g of t.supersets||[])g.exerciseIds=(g.exerciseIds||[]).map(id=>id===from?to:id);
+          for(const key of ['favorites','rest'])t[key]=(t[key]||[]).map(id=>id===from?to:id);
+          if(t.specs?.[from]){t.specs[to]=t.specs[from];delete t.specs[from];}
+        }
+      }
+    }
     for(const id of ['A','B'])s.templates[id].name=`Full Body ${id}`;
     return s;
   }
@@ -239,7 +254,7 @@ function migrateState(old){
 
 function migrateWorkout(w){
   const sets=(w.sets||w.entries||[]).map(z=>migrateEntry(z));
-  return {id:w.id||uid('wo'),template:w.template||'',title:w.title||'Workout',startedAt:w.startedAt||nowIso(),endedAt:w.endedAt||nowIso(),sessionFocus:w.sessionFocus||'',notes:w.notes||'',sets};
+  return {id:w.id||uid('wo'),template:w.template||'',title:w.title||'Workout',startedAt:w.startedAt||nowIso(),endedAt:w.endedAt||nowIso(),sessionFocus:w.sessionFocus||'',notes:w.notes||'',gymLocation:w.gymLocation||'',...(Array.isArray(w.trainingPartners)?{trainingPartners:normalizePartners(w.trainingPartners)}:{}),sets};
 }
 function migrateEntry(z){
   const exId=mapId(z.exerciseId);
@@ -274,7 +289,7 @@ function migrateActive(a){
   if(a.layout)return {...a,sets:(a.sets||[]).map(migrateEntry),targetSets:{...(a.targetSets||{})}};
   const items=a.items||[];const ss={id:'live_ss1',name:'Superset 1',exerciseIds:[]},favorites=[],rest=[],done=[],homeSections={};
   items.sort((x,y)=>(x.order||0)-(y.order||0)).forEach(i=>{const id=mapId(i.exerciseId);homeSections[id]=i.favorite?'favorites':'rest';if(i.done)done.push(id);else if(i.inSuperset)ss.exerciseIds.push(id);else if(i.favorite)favorites.push(id);else rest.push(id);});
-  return {id:a.id||uid('wo'),template:a.template||'',title:a.title||'Workout',startedAt:a.startedAt||nowIso(),sessionFocus:a.sessionFocus||'',notes:a.notes||'',sets:(a.sets||[]).map(migrateEntry),targetSets:{...(a.targetSets||{})},layout:{supersets:ss.exerciseIds.length?[ss]:[],favorites,rest,done,homeSections,lastSections:{}}};
+  return {id:a.id||uid('wo'),template:a.template||'',title:a.title||'Workout',startedAt:a.startedAt||nowIso(),sessionFocus:a.sessionFocus||'',notes:a.notes||'',gymLocation:a.gymLocation||'',...(Array.isArray(a.trainingPartners)?{trainingPartners:normalizePartners(a.trainingPartners)}:{}),sets:(a.sets||[]).map(migrateEntry),targetSets:{...(a.targetSets||{})},layout:{supersets:ss.exerciseIds.length?[ss]:[],favorites,rest,done,homeSections,lastSections:{}}};
 }
 
 function showView(name){
@@ -295,11 +310,42 @@ function currentTargetSets(exId){if(!state.active)return null;state.active.targe
 function workingEntries(exId){return (state.active?.sets||[]).filter(s=>s.exerciseId===exId&&isWorking(s));}
 function targetProgress(exId){const target=currentTargetSets(exId);if(target==null)return null;const spec=targetSpec(exId);if(exId==='suitcase_carry'&&spec.perSide){let left=0,right=0;workingEntries(exId).forEach(s=>{if(s.side==='Left')left++;else if(s.side==='Right')right++;else{left++;right++;}});const over=Math.max(0,Math.min(left,right)-target);const met=left>=target&&right>=target;return {target,done:Math.min(left,right),text:`L ${left}/${target} • R ${right}/${target}${over?` • +${over} over`:met?' • target met':''}`,met,over};}const done=workingEntries(exId).length,skipped=(state.active?.sets||[]).filter(s=>s.exerciseId===exId&&s.skipped).length,over=Math.max(0,done-target),left=Math.max(0,target-done);return {target,done,skipped,text:(over?`${done} / ${target} complete • +${over} over`:left?`${done} / ${target} complete • ${left} to go`:`${done} / ${target} complete • target met`)+(skipped?` • ${skipped} skipped`:``),met:done>=target,over};}
 function prescriptionText(exId){const spec=targetSpec(exId),parts=[];if(spec.sets!=null)parts.push(`${spec.sets}${spec.perSide?' / side':''} sets`);if(spec.reps)parts.push(spec.reps);if(spec.work)parts.push(spec.work);return parts.join(' • ');}
-function startWorkout(templateId){
+let gymPromptContext=null;
+const GYM_LOCATIONS=['Farmer Gym','10 Fitness','Planet Fitness','Other','Unknown'];
+const PARTNER_OPTIONS=['Stephen','Steven','Warren','Preston','Lucas'];
+function normalizePartners(values){return [...new Map((Array.isArray(values)?values:[]).filter(x=>typeof x==='string').map(x=>x.trim()).filter(Boolean).map(x=>[x.toLowerCase(),x])).values()];}
+function partnerLabel(w){return Array.isArray(w.trainingPartners)?(normalizePartners(w.trainingPartners).join(', ')||'Solo'):'Not recorded';}
+function openGymPrompt(context){
+  gymPromptContext=context;
+  const w=context.scope==='history'?state.workouts.find(x=>x.id===context.id):context.scope==='active'?state.active:null;
+  const prev=w?.gymLocation||'';
+  document.getElementById('gymPromptTitle').textContent=context.scope==='start'?'Before workout':'Edit workout details';
+  document.getElementById('gymPromptSubtitle').textContent=context.scope==='start'?(state.templates[context.id]?.name||'Blank Workout'):(w?.title||'Workout');
+  const sel=document.getElementById('gymLocationSelect');sel.value=GYM_LOCATIONS.includes(prev)?prev:prev?'Other':'';
+  document.getElementById('gymOther').value=prev&&!GYM_LOCATIONS.includes(prev)?prev:'';
+  document.getElementById('gymOtherWrap').classList.toggle('hidden',sel.value!=='Other');
+  const partners=normalizePartners(w?.trainingPartners);
+  document.querySelectorAll('[data-partner-option]').forEach(el=>{el.checked=partners.includes(el.value);});
+  document.getElementById('partnerOther').value=partners.filter(x=>!PARTNER_OPTIONS.includes(x)).join(', ');
+  openSheet('gymPromptSheet');
+}
+function requestWorkout(templateId){if(state.active){showView('workout');toast('Workout already active');return;}openGymPrompt({scope:'start',id:templateId});}
+function confirmGymPrompt(){
+  const ctx=gymPromptContext;if(!ctx)return;
+  const selected=document.getElementById('gymLocationSelect').value;
+  const loc=selected==='Other'?document.getElementById('gymOther').value.trim():selected;
+  if(!loc){toast('Choose a gym location');return;}
+  const partners=normalizePartners([...Array.from(document.querySelectorAll('[data-partner-option]:checked'),el=>el.value),...document.getElementById('partnerOther').value.split(',')]);
+  gymPromptContext=null;closeSheets();
+  if(ctx.scope==='start'){startWorkout(ctx.id,loc,partners);return;}
+  const w=ctx.scope==='active'?state.active:state.workouts.find(x=>x.id===ctx.id);if(!w)return;
+  w.gymLocation=loc;w.trainingPartners=partners;saveState();if(ctx.scope==='history'){renderHistory();openWorkoutDetail(ctx.id);}else renderWorkout();
+}
+function startWorkout(templateId,gymLocation,trainingPartners=[]){
   if(state.active){showView('workout');toast('Workout already active');return;}
   const isBlank=templateId==='blank';const t=isBlank?{id:'blank',name:'Blank Workout',supersets:[],favorites:[],rest:[]}:state.templates[templateId];
   const ids=isBlank?[]:unique([...t.supersets.flatMap(ss=>ss.exerciseIds),...t.favorites,...t.rest]);const targetSets={};ids.forEach(id=>targetSets[id]=defaultTargetSets(id,templateId));
-  state.active={id:uid('wo'),template:templateId,title:isBlank?'Blank Workout':t.name,startedAt:nowIso(),endedAt:null,sessionFocus:'',notes:'',sets:[],targetSets,prescribedSets:clone(targetSets),specs:clone(t.specs||{}),layout:templateToLayout(t)};
+  state.active={id:uid('wo'),template:templateId,title:isBlank?'Blank Workout':t.name,gymLocation,trainingPartners:normalizePartners(trainingPartners),startedAt:nowIso(),endedAt:null,sessionFocus:'',notes:'',sets:[],targetSets,prescribedSets:clone(targetSets),specs:clone(t.specs||{}),layout:templateToLayout(t)};
   saveState();showView('workout');startClock();
 }
 function startClock(){clearInterval(sessionTimer);sessionTimer=setInterval(()=>{if(!state.active)return;document.getElementById('sessionClock').textContent=fmtDuration((Date.now()-new Date(state.active.startedAt))/1000);updateRecoveryOnly();},1000);}
@@ -328,7 +374,7 @@ function deleteLiveSuperset(ssId){const l=state.active.layout;const i=l.superset
 function pairGuide(ss){if(ss.kind!=='pair'||ss.exerciseIds.length<2)return '';const ids=ss.exerciseIds,counts=ids.map(id=>workingEntries(id).length+state.active.sets.filter(s=>s.exerciseId===id&&s.skipped).length),targets=ids.map(id=>currentTargetSets(id)??0);let next=null;for(let round=0;round<Math.max(...targets);round++){next=ids.find((id,i)=>targets[i]>round&&counts[i]<=round);if(next)break;}const last=[...state.active.sets].reverse().find(x=>ids.includes(x.exerciseId)&&isWorking(x));const afterPair=last&&ids.indexOf(last.exerciseId)===ids.length-1;return `<div class="pair-guide"><strong>${next?`Next: ${esc(exercise(next)?.name||next)}`:'Pair target complete'}</strong> · ${afterPair?'Rest before next round':'Alternate A1 / A2, then rest'} <label>Rest after round (sec) <input type="number" min="0" max="600" step="5" value="${ss.restSeconds??75}" data-pair-rest="${ss.id}"></label></div>`;}
 function renderWorkout(){
   if(!state.active){showView('home');return;}
-  document.getElementById('workoutTitle').textContent=state.active.title;document.getElementById('workoutTemplateLabel').textContent=state.active.template==='blank'?'FREE WORKOUT':`TEMPLATE ${state.active.template}`;document.getElementById('sessionClock').textContent=fmtDuration((Date.now()-new Date(state.active.startedAt))/1000);document.getElementById('sessionFocusInput').value=state.active.sessionFocus||'';
+  document.getElementById('workoutTitle').textContent=state.active.title;document.getElementById('editActiveGym').textContent='Gym: '+(state.active.gymLocation||'Unknown')+' · '+partnerLabel(state.active)+' · Edit';document.getElementById('workoutTemplateLabel').textContent=state.active.template==='blank'?'FREE WORKOUT':`TEMPLATE ${state.active.template}`;document.getElementById('sessionClock').textContent=fmtDuration((Date.now()-new Date(state.active.startedAt))/1000);document.getElementById('sessionFocusInput').value=state.active.sessionFocus||'';
   renderMuscles();
   const ssWrap=document.getElementById('supersetSections');ssWrap.innerHTML=state.active.layout.supersets.map((ss,i)=>`<div class="superset-box"><div class="superset-head"><div><div class="eyebrow">${ss.kind==='straight'?'STRAIGHT SETS':'CURRENT SUPERSET'}</div><h3>${esc(ss.name)}</h3></div><div class="superset-actions"><button class="mini-btn" data-add-to-live-ss="${ss.id}">+ Exercise</button><button class="mini-btn danger-text" data-delete-live-ss="${ss.id}">${ss.kind==='pair'?'Unpair':'Delete'}</button></div></div>${pairGuide(ss)}<div class="exercise-list sortable-list" data-section-key="ss:${ss.id}">${renderExerciseCards(ss.exerciseIds,`ss:${ss.id}`)}</div></div>`).join('');
   document.getElementById('favoriteList').innerHTML=renderExerciseCards(state.active.layout.favorites,'favorites');document.getElementById('restList').innerHTML=renderExerciseCards(state.active.layout.rest,'rest');document.getElementById('doneList').innerHTML=renderExerciseCards(state.active.layout.done,'done');bindDragHandles();
@@ -391,7 +437,7 @@ function renderLoggerFields(existing=null){
   const e=exercise(logger.exerciseId);if(!e)return;document.getElementById('sheetTitle').textContent=e.name;const seed=existing||lastActiveEntry(e.id)||previousWorkoutEntry(e.id)||{};const f=document.getElementById('logFields');let html='';const spec=targetSpec(e.id);if(state.active&&logger.editScope!=='history'){const target=currentTargetSets(e.id);html+=`<div class="target-editor"><div><strong>Today's set target</strong><small>Starting target only — autoregulate freely.</small></div><input id="fTargetSets" type="number" min="0" step="1" value="${target??''}" placeholder="N/A" /></div>${(prescriptionText(e.id)||spec.note)?`<div class="target-guidance">${prescriptionText(e.id)?`<strong>Prescription:</strong> ${esc(prescriptionText(e.id))} • Rest ${esc(restLabel(e).replace(' recovery',''))}`:''}${spec.note?`<small>${esc(spec.note)}</small>`:''}</div>`:''}`;}
   switch(e.mode){
     case 'strength':{
-      const ws=['lying_cable_fly','triceps_pressdown','cable_triceps_kickback','lying_db_triceps_extension','hammer_curl','cable_chest_fly'].includes(e.id)?Array.from({length:161},(_,i)=>i*2.5):weightOptions(e.weightSource||'generic');html+=`<div class="field-grid">${selectHtml('fWeight',e.weightSource==='db'?'Weight / DB (lb)':['lying_cable_fly','cable_chest_fly'].includes(e.id)?'Weight / arm (lb)':'Weight (lb)',ws,seed.weight??ws[0])}${repsHtml('fReps',e.perSide?'Reps / side':'Reps',seed.reps??10)}${selectHtml('fRir','RIR',RIR_VALUES,seed.rir||'2')}</div>`;
+      const ws=['smith_bench','incline_smith','smith_squat','smith_calf_raise'].includes(e.id)?[25,30,35,40,...weightOptions('barbell')]:['lying_cable_fly','triceps_pressdown','cable_triceps_kickback','lying_db_triceps_extension','hammer_curl','cable_chest_fly'].includes(e.id)?Array.from({length:161},(_,i)=>i*2.5):weightOptions(e.weightSource||'generic');html+=`<div class="field-grid">${selectHtml('fWeight',e.weightSource==='db'?'Weight / DB (lb)':['lying_cable_fly','cable_chest_fly'].includes(e.id)?'Weight / arm (lb)':'Weight (lb)',ws,seed.weight??(['smith_bench','incline_smith','smith_squat','smith_calf_raise'].includes(e.id)?45:ws[0]))}${repsHtml('fReps',e.perSide?'Reps / side':'Reps',seed.reps??10)}${selectHtml('fRir','RIR',RIR_VALUES,seed.rir||'2')}</div>`;
       break;
     }
     case 'bodyweight':{
@@ -485,11 +531,11 @@ function renderHistory(){
   const sel=document.getElementById('historyExerciseSelect'),cur=sel.value;sel.innerHTML='<option value="">Choose exercise</option>'+state.exercises.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(e=>`<option value="${e.id}">${esc(e.name)}</option>`).join('');if(state.exercises.some(e=>e.id===cur))sel.value=cur;renderExerciseHistory(sel.value);
 }
 function renderExerciseHistory(id){const box=document.getElementById('exerciseHistory');if(!id){box.innerHTML='<div class="empty-box">Choose an exercise.</div>';return;}const rows=[];state.workouts.forEach(w=>w.sets.filter(s=>s.exerciseId===id).forEach(s=>rows.push({w,s})));rows.sort((a,b)=>new Date(b.s.timestamp)-new Date(a.s.timestamp));box.innerHTML=rows.length?rows.map(({w,s})=>{const e=exercise(id),one=estimated1RM(s,e);return `<div class="history-card"><strong>${esc(formatEntry(s,e))}</strong><div class="meta">${fmtDate(w.startedAt)}${one?` • e1RM ~${Math.round(one)} lb`:''}${s.note?` • ${esc(s.note)}`:''}</div><button class="mini-btn" data-edit-history-entry="${s.id}" data-workout-id="${w.id}">Edit</button></div>`;}).join(''):'<div class="empty-box">No entries yet.</div>';}
-function openWorkoutDetail(id){currentHistoryWorkoutId=id;const w=state.workouts.find(x=>x.id===id);if(!w)return;document.getElementById('workoutDetailTitle').textContent=`${w.title} — ${fmtDate(w.startedAt)}`;document.getElementById('workoutDetailMeta').innerHTML=`<strong>${w.sets.length} entries</strong><p>${fmtDuration((new Date(w.endedAt)-new Date(w.startedAt))/1000)} total</p>`;document.getElementById('workoutDetailList').innerHTML=[...w.sets].sort((a,b)=>new Date(a.timestamp)-new Date(b.timestamp)).map((s,i)=>`<div class="logged-set-row"><div><strong>${i+1}. ${esc(exercise(s.exerciseId)?.name||s.exerciseId)} — ${esc(formatEntry(s))}</strong><small>${fmtClock(s.timestamp)}${s.note?` • ${esc(s.note)}`:''}</small></div><button class="mini-btn" data-edit-history-entry="${s.id}" data-workout-id="${w.id}">Edit</button></div>`).join('')||'<div class="empty-box">No entries.</div>';document.getElementById('workoutDetailFocus').textContent=w.sessionFocus||'—';document.getElementById('workoutDetailNotes').textContent=w.notes||'—';openSheet('workoutDetailSheet');}
+function openWorkoutDetail(id){currentHistoryWorkoutId=id;const w=state.workouts.find(x=>x.id===id);if(!w)return;document.getElementById('workoutDetailTitle').textContent=`${w.title} — ${fmtDate(w.startedAt)}`;document.getElementById('workoutDetailMeta').innerHTML=`<strong>${w.sets.length} entries</strong><p>${fmtDuration((new Date(w.endedAt)-new Date(w.startedAt))/1000)} total</p><p>Gym: ${esc(w.gymLocation||'Unknown')}</p><p>Training partners: ${esc(partnerLabel(w))}</p><button id="editHistoryGym" class="secondary full">Edit workout details</button>`;document.getElementById('workoutDetailList').innerHTML=[...w.sets].sort((a,b)=>new Date(a.timestamp)-new Date(b.timestamp)).map((s,i)=>`<div class="logged-set-row"><div><strong>${i+1}. ${esc(exercise(s.exerciseId)?.name||s.exerciseId)} — ${esc(formatEntry(s))}</strong><small>${fmtClock(s.timestamp)}${s.note?` • ${esc(s.note)}`:''}</small></div><button class="mini-btn" data-edit-history-entry="${s.id}" data-workout-id="${w.id}">Edit</button></div>`).join('')||'<div class="empty-box">No entries.</div>';document.getElementById('workoutDetailFocus').textContent=w.sessionFocus||'—';document.getElementById('workoutDetailNotes').textContent=w.notes||'—';openSheet('workoutDetailSheet');}
 
 function muscleExportText(w){const rows=muscleTotalsForWorkout(w);return rows.length?`MUSCLE SET COUNTER (primary 1.0 / secondary 0.5 / warmups 0)\n${rows.map(([k,v])=>`${k}: ${v.toFixed(v%1?1:0)}`).join('\n')}\n\n`:'';}
-function groupedText(w){let out=`${w.title} — ${fmtDate(w.startedAt)}\n`;if(w.sessionFocus)out+=`Session focus: ${w.sessionFocus}\n`;out+='\n'+muscleExportText(w);const order=[];const groups={};[...w.sets].sort((a,b)=>new Date(a.timestamp)-new Date(b.timestamp)).forEach(s=>{if(!groups[s.exerciseId]){groups[s.exerciseId]=[];order.push(s.exerciseId);}groups[s.exerciseId].push(s);});order.forEach(id=>{out+=`${exercise(id)?.name||id}:\n`;groups[id].forEach(s=>out+=`${formatEntry(s)}${s.note?` — ${s.note}`:''}\n`);out+='\n';});if(w.notes)out+=`Workout notes:\n${w.notes}\n`;return out.trim();}
-function timelineText(w){let out=`${w.title} — ${fmtDate(w.startedAt)}\nFULL ROTATION\n`;if(w.sessionFocus)out+=`Session focus: ${w.sessionFocus}\n`;out+='\n'+muscleExportText(w);const sorted=[...w.sets].sort((a,b)=>new Date(a.timestamp)-new Date(b.timestamp)),last={};sorted.forEach((s,i)=>{const name=exercise(s.exerciseId)?.name||s.exerciseId;const gap=last[s.exerciseId]?(new Date(s.timestamp)-new Date(last[s.exerciseId]))/1000:null;out+=`${String(i+1).padStart(2,'0')}. ${fmtClock(s.timestamp)} — ${name}: ${formatEntry(s)}${gap!=null?` • ${fmtDuration(gap)} since prior ${name}`:''}${s.note?` — ${s.note}`:''}\n`;last[s.exerciseId]=s.timestamp;});if(w.notes)out+=`\nWorkout notes:\n${w.notes}\n`;return out.trim();}
+function groupedText(w){let out=`${w.title} — ${fmtDate(w.startedAt)}\n`;out+=`Gym location: ${w.gymLocation||'Unknown'}\nTraining partners: ${partnerLabel(w)}\n`;if(w.sessionFocus)out+=`Session focus: ${w.sessionFocus}\n`;out+='\n'+muscleExportText(w);const order=[];const groups={};[...w.sets].sort((a,b)=>new Date(a.timestamp)-new Date(b.timestamp)).forEach(s=>{if(!groups[s.exerciseId]){groups[s.exerciseId]=[];order.push(s.exerciseId);}groups[s.exerciseId].push(s);});order.forEach(id=>{out+=`${exercise(id)?.name||id}:\n`;groups[id].forEach(s=>out+=`${formatEntry(s)}${s.note?` — ${s.note}`:''}\n`);out+='\n';});if(w.notes)out+=`Workout notes:\n${w.notes}\n`;return out.trim();}
+function timelineText(w){let out=`${w.title} — ${fmtDate(w.startedAt)}\nFULL ROTATION\n`;out+=`Gym location: ${w.gymLocation||'Unknown'}\nTraining partners: ${partnerLabel(w)}\n`;if(w.sessionFocus)out+=`Session focus: ${w.sessionFocus}\n`;out+='\n'+muscleExportText(w);const sorted=[...w.sets].sort((a,b)=>new Date(a.timestamp)-new Date(b.timestamp)),last={};sorted.forEach((s,i)=>{const name=exercise(s.exerciseId)?.name||s.exerciseId;const gap=last[s.exerciseId]?(new Date(s.timestamp)-new Date(last[s.exerciseId]))/1000:null;out+=`${String(i+1).padStart(2,'0')}. ${fmtClock(s.timestamp)} — ${name}: ${formatEntry(s)}${gap!=null?` • ${fmtDuration(gap)} since prior ${name}`:''}${s.note?` — ${s.note}`:''}\n`;last[s.exerciseId]=s.timestamp;});if(w.notes)out+=`\nWorkout notes:\n${w.notes}\n`;return out.trim();}
 async function copyText(text,msg){try{await navigator.clipboard.writeText(text);toast(msg);}catch{const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();toast(msg);}}
 
 function openFinish(){if(!state.active)return;document.getElementById('finishSummary').innerHTML=`<strong>${state.active.sets.length} entries</strong><p>${state.active.sets.filter(isWorking).length} working • ${state.active.sets.filter(s=>entrySetTypes(s).includes('Warmup')).length} warmups • ${state.active.sets.filter(s=>s.skipped).length} explicitly skipped • ${fmtDuration((Date.now()-new Date(state.active.startedAt))/1000)}</p>`;document.getElementById('workoutNotes').value=state.active.notes||'';openSheet('finishSheet');}
@@ -519,7 +565,7 @@ function renderSettings(){document.getElementById('bodyweightInput').value=state
 function saveSettings(){state.settings.bodyweight=number(document.getElementById('bodyweightInput').value);['heavy','compound','accessory','small','skill','core'].forEach(k=>state.settings.restDefaults[k]=number(document.getElementById(`${k}RestInput`).value));saveState();toast('Settings saved');}
 
 function csvEscape(v){const s=String(v??'');return /[",\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;}
-function exportCsv(){const head=['workout_id','workout_title','workout_start','workout_end','session_focus','workout_notes','entry_timestamp','exercise','equipment','mode','set_type','set_types','rir','rpe','quick_note','limiters','limiter_note','entry_note','weight_lb','reps','negatives','hold_seconds','assist_lb','step_height','style','setup','load_type','carry_weight_lb','vest_lb','distance_ft','duration_seconds','speed_mph','incline_percent','distance_miles','calories','avg_hr','max_hr','run_speed','run_seconds','walk_speed','walk_seconds','cycles','sled_direction','primary_muscles','secondary_muscles'];const rows=[head];state.workouts.forEach(w=>w.sets.forEach(s=>{const e=exercise(s.exerciseId);rows.push([w.id,w.title,w.startedAt,w.endedAt,w.sessionFocus||'',w.notes||'',s.timestamp,e?.name||s.exerciseId,e?.equipment||'',e?.mode||'',s.setType||'',entrySetTypes(s).join('|'),s.rir||'',s.rpe||'',s.quickNote||'',(s.limiters||[]).join('|'),s.limiterNote||'',s.note||'',s.weight||'',s.reps||'',s.negatives||'',s.holdSeconds||s.durationSeconds||'',s.assist||'',s.stepHeight||'',s.style||'',s.setup||'',s.loadType||'',s.carryWeight||'',s.vestWeight||'',s.distanceFt||'',s.durationSeconds||'',s.speed||'',s.incline||'',s.distanceMiles||'',s.calories||'',s.avgHr||'',s.maxHr||'',s.runSpeed||'',s.runSeconds||'',s.walkSpeed||'',s.walkSeconds||'',s.cycles||'',s.direction||'',(e?.primary||[]).join('|'),(e?.secondary||[]).join('|')]);}));download(`farmer-jim-v060-${new Date().toISOString().slice(0,10)}.csv`,rows.map(r=>r.map(csvEscape).join(',')).join('\n'),'text/csv');}
+function exportCsv(){const head=['workout_id','workout_title','workout_start','workout_end','gym_location','training_partners','session_focus','workout_notes','entry_timestamp','exercise','equipment','mode','set_type','set_types','rir','rpe','quick_note','limiters','limiter_note','entry_note','weight_lb','reps','negatives','hold_seconds','assist_lb','step_height','style','setup','load_type','carry_weight_lb','vest_lb','distance_ft','duration_seconds','speed_mph','incline_percent','distance_miles','calories','avg_hr','max_hr','run_speed','run_seconds','walk_speed','walk_seconds','cycles','sled_direction','primary_muscles','secondary_muscles'];const rows=[head];state.workouts.forEach(w=>w.sets.forEach(s=>{const e=exercise(s.exerciseId);rows.push([w.id,w.title,w.startedAt,w.endedAt,w.gymLocation||'Unknown',partnerLabel(w),w.sessionFocus||'',w.notes||'',s.timestamp,e?.name||s.exerciseId,e?.equipment||'',e?.mode||'',s.setType||'',entrySetTypes(s).join('|'),s.rir||'',s.rpe||'',s.quickNote||'',(s.limiters||[]).join('|'),s.limiterNote||'',s.note||'',s.weight||'',s.reps||'',s.negatives||'',s.holdSeconds||s.durationSeconds||'',s.assist||'',s.stepHeight||'',s.style||'',s.setup||'',s.loadType||'',s.carryWeight||'',s.vestWeight||'',s.distanceFt||'',s.durationSeconds||'',s.speed||'',s.incline||'',s.distanceMiles||'',s.calories||'',s.avgHr||'',s.maxHr||'',s.runSpeed||'',s.runSeconds||'',s.walkSpeed||'',s.walkSeconds||'',s.cycles||'',s.direction||'',(e?.primary||[]).join('|'),(e?.secondary||[]).join('|')]);}));download(`farmer-jim-v061-${new Date().toISOString().slice(0,10)}.csv`,rows.map(r=>r.map(csvEscape).join(',')).join('\n'),'text/csv');}
 function exportJson(){download(`gym-logger-backup-${new Date().toISOString().slice(0,10)}.json`,JSON.stringify(state,null,2),'application/json');}
 function download(name,text,type){const blob=new Blob([text],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),500);}
 function importJson(file){const r=new FileReader();r.onload=()=>{try{state=migrateState(JSON.parse(r.result));saveState();toast('Backup restored');showView('home');}catch(e){console.error(e);toast('Invalid backup');}};r.readAsText(file);}
@@ -543,7 +589,10 @@ function finishHold(){if(holdStarted===null)return;const secs=Math.min(3599,hold
 // Global event delegation keeps dynamically rendered cards simple.
 document.addEventListener('click',ev=>{
   const b=ev.target.closest('button');if(!b)return;
-  if(b.dataset.startTemplate){startWorkout(b.dataset.startTemplate);return;}
+  if(b.dataset.startTemplate){requestWorkout(b.dataset.startTemplate);return;}
+  if(b.id==='confirmGymPrompt'){confirmGymPrompt();return;}
+  if(b.id==='editActiveGym'&&state.active){openGymPrompt({scope:'active',id:state.active.id});return;}
+  if(b.id==='editHistoryGym'){openGymPrompt({scope:'history',id:currentHistoryWorkoutId});return;}
   if(b.dataset.nav){showView(b.dataset.nav);return;}
   if(b.id==='resumeWorkoutBtn'){showView('workout');startClock();return;}
   if(b.id==='backHomeBtn'){showView('home');return;}
@@ -607,6 +656,7 @@ document.addEventListener('change',ev=>{
   if(ev.target.id==='fLoadType'){reorderCarryWeights();return;}
   if(ev.target.id==='importJsonInput'&&ev.target.files?.[0]){importJson(ev.target.files[0]);return;}
 });
+document.getElementById('gymLocationSelect').addEventListener('change',ev=>document.getElementById('gymOtherWrap').classList.toggle('hidden',ev.target.value!=='Other'));
 document.getElementById('exerciseSearch').addEventListener('input',renderExercisePicker);
 document.getElementById('sessionFocusInput').addEventListener('input',ev=>{if(state.active){state.active.sessionFocus=ev.target.value;saveState();}});
 document.getElementById('scrim').addEventListener('click',closeSheets);

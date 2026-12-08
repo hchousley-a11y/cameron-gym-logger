@@ -9,12 +9,12 @@
   <meta name="apple-mobile-web-app-title" content="The Farmer Jim" />
   <title>The Farmer Jim V0.6</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=060" />
+  <link rel="stylesheet" href="styles.css?v=061partners" />
 </head>
 <body>
 <div id="app">
   <header class="topbar">
-    <div><div class="eyebrow">CAMERON + LUCAS</div><h1>The Farmer Jim <span class="version">V0.6.0</span></h1></div>
+    <div><div class="eyebrow">CAMERON + LUCAS</div><h1>The Farmer Jim <span class="version">V0.6.1</span></h1></div>
     <button id="themeBtn" class="icon-btn" aria-label="Toggle theme">◐</button>
   </header>
 
@@ -53,6 +53,7 @@
       </div>
 
       <div class="panel focus-panel">
+        <button id="editActiveGym" class="mini-btn full" type="button">Gym: Unknown · Edit</button>
         <label>Session focus / global note
           <textarea id="sessionFocusInput" rows="2" placeholder="Example: Slow controlled eccentrics on all resistance work…"></textarea>
         </label>
@@ -162,6 +163,14 @@
   <div id="supersetPickerList" class="stack"></div>
 </div>
 
+<div id="gymPromptSheet" class="sheet mini-sheet hidden" role="dialog" aria-modal="true">
+  <div class="sheet-handle"></div><div class="sheet-head"><div><div class="eyebrow" id="gymPromptSubtitle">WORKOUT</div><h2 id="gymPromptTitle">Before workout</h2></div><button class="icon-btn" data-close-sheet>×</button></div>
+  <label>Which gym are you using?<select id="gymLocationSelect"><option value="">Choose gym</option><option>Farmer Gym</option><option>10 Fitness</option><option>Planet Fitness</option><option>Other</option><option>Unknown</option></select></label>
+  <label id="gymOtherWrap" class="hidden">Gym name<input id="gymOther" type="text" maxlength="100" placeholder="Enter gym or branch name"></label>
+  <fieldset class="partner-picker"><legend>Training partners (optional)</legend><div class="partner-grid"><label class="partner-choice"><input type="checkbox" data-partner-option value="Stephen"><span>Stephen</span></label><label class="partner-choice"><input type="checkbox" data-partner-option value="Steven"><span>Steven</span></label><label class="partner-choice"><input type="checkbox" data-partner-option value="Warren"><span>Warren</span></label><label class="partner-choice"><input type="checkbox" data-partner-option value="Preston"><span>Preston</span></label><label class="partner-choice"><input type="checkbox" data-partner-option value="Lucas"><span>Lucas</span></label></div><label>Other partner(s)<input id="partnerOther" type="text" maxlength="200" placeholder="Names separated by commas"></label><small>Leave all blank if training solo.</small></fieldset>
+  <button id="confirmGymPrompt" class="primary giant">CONTINUE</button>
+</div>
+
 <div id="finishSheet" class="sheet hidden" role="dialog" aria-modal="true">
   <div class="sheet-handle"></div><div class="sheet-head"><h2>Finish workout</h2><button class="icon-btn" data-close-sheet>×</button></div>
   <div id="finishSummary" class="panel"></div>
@@ -200,6 +209,6 @@
   <div id="templateConfirmBody" class="panel"></div>
 </div>
 
-<script src="app.js?v=060"></script>
+<script src="app.js?v=061partners"></script>
 </body>
 </html>
